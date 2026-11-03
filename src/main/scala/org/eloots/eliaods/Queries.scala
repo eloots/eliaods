@@ -6,6 +6,8 @@ import com.github.nscala_time.time.Imports.*
 import org.joda.time.format.DateTimeFormatter
 import org.joda.time.DateTime
 
+import QueryParameters.{Ods032, Ods209, Ods210}
+
 val outputDateTimeFmt: DateTimeFormatter =
    DateTimeFormat.forPattern("yyyy-MM-dd/HH:mm")
 
@@ -18,7 +20,7 @@ object Queries:
        dataset: String,
        startDateTime: String,
        region: String,
-       gridconnectiontype: String,
+       // gridconnectiontype: String,
        orderBy: String,
        offset: Int,
        limit: Int,
@@ -26,18 +28,20 @@ object Queries:
        includeLinks: String,
        include_app_metas: String): String =
 
-      val whereClause =
-         s"""region="$region" AND gridconnectiontype = "$gridconnectiontype" AND datetime>="$startDateTime" """
+      // val whereClause =
+      //    s"""region="$region" AND gridconnectiontype = "$gridconnectiontype" AND datetime>="$startDateTime" """
       // println(s"WHERE CLAUSE: $whereClause")
 
-      val queryParams = Map(
-        "where" -> whereClause,
-        "order_by" -> orderBy,
-        "timezone" -> timezone,
-        "offset" -> offset,
-        "limit" -> limit,
-        "include_links" -> includeLinks,
-        "include_app_metas" -> include_app_metas)
+      val queryParams = QueryParameters.queryParams(dataSet = dataset, startDateTime = startDateTime, orderBy = orderBy, timezone = timezone, region = region, offset = offset, limit = limit,includeLinks = includeLinks, include_app_metas = include_app_metas)
+      println(s"QuetyParams = $queryParams")
+      // val queryParams = Map(
+      //   "where" -> whereClause,
+      //   "order_by" -> orderBy,
+      //   "timezone" -> timezone,
+      //   "offset" -> offset,
+      //   "limit" -> limit,
+      //   "include_links" -> includeLinks,
+      //   "include_app_metas" -> include_app_metas)
 
       // Data sets:
       // ODS032: Photovoltaic power production estimation and forecast on Belgian grid (Historical) - data up to 26/10/2026
@@ -47,7 +51,7 @@ object Queries:
          quickRequest
             .get(uri"https://opendata.elia.be/api/explore/v2.1/catalog/datasets/$dataset/records?$queryParams")
             .contentType("application/json")
-      // println(s"GET request:\n$getRequest\n")
+      println(s"GET request:\n$getRequest\n")
       val responseRaw = getRequest.send().body
 
       responseRaw
@@ -64,3 +68,9 @@ object Queries:
             throw IllegalArgumentException(s"Unknown time resolution: $resolution")
       }
       positions.map(position => (startTime + (timeIncrement * (position - 1)).minutes).toString(outputDateTimeFmt))
+
+   def selectDataset(startDate: DateTime): String =
+      println(s"startDate = $startDate\nNow       = ${DateTime.now()}\n")
+      if startDate < DateTime.parse("20261026", inputDateFmt) then "ods032"
+      else if startDate >= DateTime.now().withTimeAtStartOfDay() then "ods210"
+      else "ods209"

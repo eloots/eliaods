@@ -41,7 +41,10 @@ final case class Options(
     startDate: DateTime = DateTime.now(),
     @Name("-ed")
     @ValueDescription("End date for pricing")
-    endDate: DateTime = epochDT)
+    endDate: DateTime = epochDT,
+    @Name("-region")
+    @ValueDescription("Region")
+    region: String = "Belgium")
 
 object Main extends Command[Options]:
 
@@ -54,7 +57,7 @@ object Main extends Command[Options]:
       //    else formattedPeriodDate(endDate)
 
       val nSamples = 96
-      val region = "Antwerpen"
+      val region = options.region
       println(s"Start date = ${options.startDate}")
       val migrationDate = DateTime.parse("20261026", inputDateFmt)
       println(s"Migration date: $migrationDate")
@@ -62,22 +65,16 @@ object Main extends Command[Options]:
       else println("Using ods209 or ods210")
       val startDate = formattedPeriodDate(options.startDate)
       println(s"Start date & time: $startDate")
-      val dataset =
-         if options.startDate < DateTime.parse("20261026", inputDateFmt) then
-            println("To be implemented")
-            System.exit(0)
-            ""
-         else if startDate == formattedPeriodDate(DateTime.now()) then "ods210"
-         else "ods209"
-      println(s"Date set: $dataset")
+      val dataset = Queries.selectDataset(options.startDate)
+      println(s"Data set: $dataset")
 
       val tryResponse =
          Try(
            getPrices(
-             dataset,
+             dataset = dataset,
              startDateTime = startDate,
              region = region,
-             gridconnectiontype = "Total",
+             // gridconnectiontype = "Total",
              orderBy = "datetime",
              timezone = "Europe/Berlin",
              offset = 0,
@@ -97,13 +94,17 @@ object Main extends Command[Options]:
 
       tryResponse match {
          case Success(response) =>
-            // println(s"$response\n\n\n")
+            println(s"$response\n\n\n")
             val responseJson = ujson.read(response)
-            val measuredField = "measured_upscaled"
+            val measuredField = dataset match {
+               case "ods032" | "ods210" => "measured"
+               case "ods209"            => "measured_upscaled"
+            }
             val data = responseJson("results").arr.map(row => {
                (
                  row("datetime").str,
-                 realtimeValue(row(measuredField)) / row("monitoredcapacity").num,
+                 realtimeValue(row(measuredField)) /
+                    row("monitoredcapacity").num,
                  row("mostrecentforecast").num / row("monitoredcapacity").num)
             })
             val normalisedSolar: (r: Double, e: Double) = data.foldLeft((0.0d, 0.0d)) {
