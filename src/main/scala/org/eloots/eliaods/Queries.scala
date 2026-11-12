@@ -6,7 +6,7 @@ import com.github.nscala_time.time.Imports.*
 import org.joda.time.format.DateTimeFormatter
 import org.joda.time.DateTime
 
-import QueryParameters.{Ods032, Ods209, Ods210}
+import QueryParameters._
 
 val outputDateTimeFmt: DateTimeFormatter =
    DateTimeFormat.forPattern("yyyy-MM-dd/HH:mm")
@@ -17,7 +17,7 @@ object Queries:
       scala.xml.XML.loadStringDocument(response)
 
    def getPrices(
-       dataset: String,
+       dataset: EliaPVPDatasetCodes,
        startDateTime: String,
        region: String,
        // gridconnectiontype: String,
@@ -28,33 +28,23 @@ object Queries:
        includeLinks: String,
        include_app_metas: String): String =
 
-      // val whereClause =
-      //    s"""region="$region" AND gridconnectiontype = "$gridconnectiontype" AND datetime>="$startDateTime" """
-      // println(s"WHERE CLAUSE: $whereClause")
+      val queryParams = QueryParameters.queryParams(
+        dataSet = dataset,
+        startDateTime = startDateTime,
+        orderBy = orderBy,
+        timezone = timezone,
+        region = region,
+        offset = offset,
+        limit = limit,
+        includeLinks = includeLinks,
+        include_app_metas = include_app_metas)
 
-      val queryParams = QueryParameters.queryParams(dataSet = dataset, startDateTime = startDateTime, orderBy = orderBy, timezone = timezone, region = region, offset = offset, limit = limit,includeLinks = includeLinks, include_app_metas = include_app_metas)
-      println(s"QuetyParams = $queryParams")
-      // val queryParams = Map(
-      //   "where" -> whereClause,
-      //   "order_by" -> orderBy,
-      //   "timezone" -> timezone,
-      //   "offset" -> offset,
-      //   "limit" -> limit,
-      //   "include_links" -> includeLinks,
-      //   "include_app_metas" -> include_app_metas)
-
-      // Data sets:
-      // ODS032: Photovoltaic power production estimation and forecast on Belgian grid (Historical) - data up to 26/10/2026
-      // ODS209: Photovoltaic power production estimation and forecast on Belgian grid (Historical) - data from 26/10/2026 onwards
-      // ODS210: Photovoltaic power production estimation and forecast on Belgian grid (Near real-time)
       val getRequest =
          quickRequest
-            .get(uri"https://opendata.elia.be/api/explore/v2.1/catalog/datasets/$dataset/records?$queryParams")
+            .get(uri"https://opendata.elia.be/api/explore/v2.1/catalog/datasets/${dataset.name}/records?$queryParams")
             .contentType("application/json")
-      println(s"GET request:\n$getRequest\n")
-      val responseRaw = getRequest.send().body
-
-      responseRaw
+      // println(s"GET request:\n$getRequest\n")
+      getRequest.send().body
    end getPrices
 
    def getElement(xml: NodeSeq, key: String): String =
@@ -69,8 +59,8 @@ object Queries:
       }
       positions.map(position => (startTime + (timeIncrement * (position - 1)).minutes).toString(outputDateTimeFmt))
 
-   def selectDataset(startDate: DateTime): String =
-      println(s"startDate = $startDate\nNow       = ${DateTime.now()}\n")
-      if startDate < DateTime.parse("20261026", inputDateFmt) then "ods032"
-      else if startDate >= DateTime.now().withTimeAtStartOfDay() then "ods210"
-      else "ods209"
+   def selectDataset(startDate: DateTime): EliaPVPDatasetCodes =
+      // println(s"startDate = $startDate\nNow       = ${DateTime.now()}\n")
+      if startDate < DateTime.parse("20261026", inputDateFmt) then ODS032
+      else if startDate >= DateTime.now().withTimeAtStartOfDay() then ODS210
+      else ODS209

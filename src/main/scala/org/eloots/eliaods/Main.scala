@@ -11,8 +11,15 @@ import caseapp.core.argparser.{ArgParser, SimpleArgParser}
 import caseapp.core.Error
 
 import caseapp.{Name, RemainingArgs, ValueDescription}
-import org.joda.time.DateTime
 import ujson.Value
+
+import QueryParameters.EliaPVPDatasetCodes._
+import org.joda.time.DateTime
+
+val CsvOutputDateTimeFmt: DateTimeFormatter =
+   DateTimeFormat.forPattern("yyyy-MM-dd HH:mm")
+
+type EliaPVOutputFormat = Map[DateTime, (measured: Double, mostRecentForecast: Double, monitoredCapacity: Double, loadFactor: Double)]
 
 val inputDateFmt: DateTimeFormatter = DateTimeFormat.forPattern("yyyyMMdd")
 
@@ -33,9 +40,6 @@ implicit lazy val myDateTimeParser: ArgParser[DateTime] =
 val epochDT = DateTime(Instant.EPOCH)
 
 final case class Options(
-    // @Name("-bz")
-    // @ValueDescription("Bidding Zone")
-    // biddingZone: String = "BE",
     @Name("-sd")
     @ValueDescription("Start date for pricing")
     startDate: DateTime = DateTime.now(),
@@ -44,29 +48,36 @@ final case class Options(
     endDate: DateTime = epochDT,
     @Name("-region")
     @ValueDescription("Region")
-    region: String = "Belgium")
+    region: String = "Belgium",
+    @Name("-nh")
+    @ValueDescription("No header")
+    noHeader: Boolean = false)
 
 object Main extends Command[Options]:
 
    def realtimeValue(in: Value): Double =
       if in.isNull then 0 else in.num
+
+   def formatPVresults(data: EliaPVOutputFormat, noHeader: Boolean): Vector[String] =
+      val results = for {
+         dates = data.keySet.toVector.sorted
+         date <- dates
+         measured = data(date).measured
+         monitoredCapacity = data(date).monitoredCapacity
+         mostRecentForecast = data(date).mostRecentForecast
+         loadFactor = data(date).loadFactor
+ 
+      } yield f"""${date.toString(CsvOutputDateTimeFmt)};$measured;$mostRecentForecast;$monitoredCapacity;$loadFactor%.3f"""
+      if noHeader then
+         results
+      else
+         "DateTime;Measured;Most recent forecast;Monitored capacity;Loadfactor" +: results
+
    def run(options: Options, args: RemainingArgs): Unit = {
-
-      // def setPeriodEnd(endDate: DateTime): String =
-      //    if endDate == epochDT then formattedPeriodDate(options.startDate)
-      //    else formattedPeriodDate(endDate)
-
       val nSamples = 96
       val region = options.region
-      println(s"Start date = ${options.startDate}")
-      val migrationDate = DateTime.parse("20261026", inputDateFmt)
-      println(s"Migration date: $migrationDate")
-      if options.startDate < DateTime.parse("20261026", inputDateFmt) then println("Using ods032")
-      else println("Using ods209 or ods210")
       val startDate = formattedPeriodDate(options.startDate)
-      println(s"Start date & time: $startDate")
       val dataset = Queries.selectDataset(options.startDate)
-      println(s"Data set: $dataset")
 
       val tryResponse =
          Try(
@@ -82,41 +93,29 @@ object Main extends Command[Options]:
              includeLinks = "false",
              include_app_metas = "false"))
 
-      // val l = List(1, null, 3, null, null, 5, -1)
-
-      // val lout = l.foldLeft(0) { (acc, x) =>
-      //    x match {
-      //       case null  => acc
-      //       case value => acc + value.nn
-      //    }
-      // }
-      // println(lout)
-
       tryResponse match {
          case Success(response) =>
-            println(s"$response\n\n\n")
             val responseJson = ujson.read(response)
             val measuredField = dataset match {
-               case "ods032" | "ods210" => "measured"
-               case "ods209"            => "measured_upscaled"
+               case ODS032 | ODS210 => "measured"
+               case ODS209          => "measured_upscaled"
             }
-            val data = responseJson("results").arr.map(row => {
-               (
-                 row("datetime").str,
-                 realtimeValue(row(measuredField)) /
-                    row("monitoredcapacity").num,
-                 row("mostrecentforecast").num / row("monitoredcapacity").num)
-            })
-            val normalisedSolar: (r: Double, e: Double) = data.foldLeft((0.0d, 0.0d)) {
-               case ((realtime, estimate), (_, r, e)) => (realtime + r, estimate + e)
-            }
-            println(s"Start date;Region;Realtime;Estimate")
-            println(
-              f"${startDate};${region};${normalisedSolar.r / nSamples * 100.0}%3.3f;${normalisedSolar.e / nSamples * 100.0}%3.3f")
-            println()
-            println(data.mkString("\n"))
-         // println()
-         // println(response)
+            val data: EliaPVOutputFormat = (for {
+               row <- responseJson("results").arr
+               sampleDateTime = DateTime.parse(row("datetime").str)
+               measured = realtimeValue(row(measuredField))
+               monitoredCapacity = row("monitoredcapacity").num
+               mostRecentForecast = row("mostrecentforecast").num
+            } yield sampleDateTime -> (measured = measured, mostRecentForecast = mostRecentForecast, monitoredCapacity = monitoredCapacity, loadFactor = measured/monitoredCapacity))
+            .toMap
+
+            println(s"""${formatPVresults(data, options.noHeader).mkString("\n")}""")
+            // val normalisedSolar: (r: Double, e: Double) = data.foldLeft((0.0d, 0.0d)) {
+            //    case ((realtime, estimate), (_, (r, e, _, _))) => (realtime + r, estimate + e)
+            // }
+            // println(s"Start date;Region;Realtime;Estimate")
+            // println(
+            //   f"${startDate};${region};${normalisedSolar.r / nSamples * 100.0}%3.3f;${normalisedSolar.e / nSamples * 100.0}%3.3f")
          case Failure(reason) =>
             println(reason.getMessage()); println(reason.getCause())
       }
