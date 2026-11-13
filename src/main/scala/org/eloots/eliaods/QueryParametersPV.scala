@@ -2,7 +2,7 @@ package org.eloots.eliaods
 
 import scala.collection.mutable.{Map => MMap}
 
-object QueryParameters:
+object QueryParametersPV:
 
    enum EliaPVPDatasetCodes:
       case ODS032 // Photovoltaic power production on Belgian grid (Historical) - data up to 26/10/2026

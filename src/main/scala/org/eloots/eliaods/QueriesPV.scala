@@ -6,21 +6,17 @@ import com.github.nscala_time.time.Imports.*
 import org.joda.time.format.DateTimeFormatter
 import org.joda.time.DateTime
 
-import QueryParameters._
+import QueryParametersPV._
 
 val outputDateTimeFmt: DateTimeFormatter =
    DateTimeFormat.forPattern("yyyy-MM-dd/HH:mm")
 
-object Queries:
-
-   def parseResponse(response: String) =
-      scala.xml.XML.loadStringDocument(response)
+object QueriesPV:
 
    def getPrices(
        dataset: EliaPVPDatasetCodes,
        startDateTime: String,
        region: String,
-       // gridconnectiontype: String,
        orderBy: String,
        offset: Int,
        limit: Int,
@@ -28,7 +24,7 @@ object Queries:
        includeLinks: String,
        include_app_metas: String): String =
 
-      val queryParams = QueryParameters.queryParams(
+      val queryParams = QueryParametersPV.queryParams(
         dataSet = dataset,
         startDateTime = startDateTime,
         orderBy = orderBy,
@@ -60,7 +56,6 @@ object Queries:
       positions.map(position => (startTime + (timeIncrement * (position - 1)).minutes).toString(outputDateTimeFmt))
 
    def selectDataset(startDate: DateTime): EliaPVPDatasetCodes =
-      // println(s"startDate = $startDate\nNow       = ${DateTime.now()}\n")
       if startDate < DateTime.parse("20261026", inputDateFmt) then ODS032
       else if startDate >= DateTime.now().withTimeAtStartOfDay() then ODS210
       else ODS209
