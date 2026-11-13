@@ -19,7 +19,8 @@ import org.joda.time.DateTime
 val CsvOutputDateTimeFmt: DateTimeFormatter =
    DateTimeFormat.forPattern("yyyy-MM-dd HH:mm")
 
-type EliaPVOutputFormat = Map[DateTime, (measured: Double, mostRecentForecast: Double, monitoredCapacity: Double, loadFactor: Double)]
+type EliaPVOutputFormat =
+   Map[DateTime, (measured: Double, mostRecentForecast: Double, monitoredCapacity: Double, loadFactor: Double)]
 
 val inputDateFmt: DateTimeFormatter = DateTimeFormat.forPattern("yyyyMMdd")
 
@@ -66,12 +67,11 @@ object Main extends Command[Options]:
          monitoredCapacity = data(date).monitoredCapacity
          mostRecentForecast = data(date).mostRecentForecast
          loadFactor = data(date).loadFactor
- 
-      } yield f"""${date.toString(CsvOutputDateTimeFmt)};$measured;$mostRecentForecast;$monitoredCapacity;$loadFactor%.3f"""
-      if noHeader then
-         results
-      else
-         "DateTime;Measured;Most recent forecast;Monitored capacity;Loadfactor" +: results
+
+      } yield f"""${date.toString(
+           CsvOutputDateTimeFmt)};$measured;$mostRecentForecast;$monitoredCapacity;$loadFactor%.3f"""
+      if noHeader then results
+      else "DateTime;Measured;Most recent forecast;Monitored capacity;Loadfactor" +: results
 
    def run(options: Options, args: RemainingArgs): Unit = {
       val nSamples = 96
@@ -106,16 +106,19 @@ object Main extends Command[Options]:
                measured = realtimeValue(row(measuredField))
                monitoredCapacity = row("monitoredcapacity").num
                mostRecentForecast = row("mostrecentforecast").num
-            } yield sampleDateTime -> (measured = measured, mostRecentForecast = mostRecentForecast, monitoredCapacity = monitoredCapacity, loadFactor = measured/monitoredCapacity))
-            .toMap
+            } yield sampleDateTime -> (
+              measured = measured,
+              mostRecentForecast = mostRecentForecast,
+              monitoredCapacity = monitoredCapacity,
+              loadFactor = measured / monitoredCapacity)).toMap
 
             println(s"""${formatPVresults(data, options.noHeader).mkString("\n")}""")
-            // val normalisedSolar: (r: Double, e: Double) = data.foldLeft((0.0d, 0.0d)) {
-            //    case ((realtime, estimate), (_, (r, e, _, _))) => (realtime + r, estimate + e)
-            // }
-            // println(s"Start date;Region;Realtime;Estimate")
-            // println(
-            //   f"${startDate};${region};${normalisedSolar.r / nSamples * 100.0}%3.3f;${normalisedSolar.e / nSamples * 100.0}%3.3f")
+         // val normalisedSolar: (r: Double, e: Double) = data.foldLeft((0.0d, 0.0d)) {
+         //    case ((realtime, estimate), (_, (r, e, _, _))) => (realtime + r, estimate + e)
+         // }
+         // println(s"Start date;Region;Realtime;Estimate")
+         // println(
+         //   f"${startDate};${region};${normalisedSolar.r / nSamples * 100.0}%3.3f;${normalisedSolar.e / nSamples * 100.0}%3.3f")
          case Failure(reason) =>
             println(reason.getMessage()); println(reason.getCause())
       }
