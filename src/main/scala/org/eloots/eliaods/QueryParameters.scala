@@ -19,7 +19,7 @@ object QueryParameters:
 
    enum EliaPVPDatasetCodes:
       case ODS032 // Photovoltaic power production on Belgian grid (Historical) - data up to 26/10/2026
-      case ODS209 // Photovoltaic power production on Belgian grid (Historical) - data from 26/10/2026 onwards 
+      case ODS209 // Photovoltaic power production on Belgian grid (Historical) - data from 26/10/2026 onwards
       case ODS210 // Photovoltaic power production on Belgian grid (Near real-time)
       def name = this.toString.toLowerCase()
    export EliaPVPDatasetCodes._
@@ -29,6 +29,8 @@ object QueryParameters:
       case ODS031 // Wind power production on Belgian grid (Historical)
       def name = this.toString.toLowerCase()
    export EliaWindDatasetCodes._
+
+   type EliaDatasetCodes = EliaPVPDatasetCodes | EliaWindDatasetCodes
 
    private val regionNameMapping = Map(
      "Antwerpen" -> "Antwerp",
@@ -49,7 +51,7 @@ object QueryParameters:
      "Flanders" -> "Flanders")
 
    def queryParams(
-       dataSet: EliaPVPDatasetCodes,
+       dataSet: EliaDatasetCodes,
        startDateTime: String,
        orderBy: String,
        timezone: String,
@@ -71,6 +73,9 @@ object QueryParameters:
          case ODS032 =>
             genericQueryParams("where") = s"""region="${regionNameMapping(region)}" AND datetime>="$startDateTime" """
          case ODS209 | ODS210 =>
+            genericQueryParams("where") =
+               s"""region="$region" AND gridconnectiontype = "Total" AND datetime>="$startDateTime" """
+         case _ =>
             genericQueryParams("where") =
                s"""region="$region" AND gridconnectiontype = "Total" AND datetime>="$startDateTime" """
       }
