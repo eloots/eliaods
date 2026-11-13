@@ -16,7 +16,7 @@ package org.eloots.eliaods
 import scala.util.{Try, Success, Failure}
 import com.github.nscala_time.time.Imports.*
 import org.joda.time.format.DateTimeFormatter
-import Queries.getPrices
+import QueriesPV.getPrices
 import org.joda.time.Instant
 
 import caseapp.core.app.Command
@@ -26,7 +26,7 @@ import caseapp.core.Error
 import caseapp.{Name, RemainingArgs, ValueDescription}
 import ujson.Value
 
-import QueryParameters.EliaPVPDatasetCodes._
+import QueryParametersPV.EliaPVPDatasetCodes._
 import org.joda.time.DateTime
 
 val CsvOutputDateTimeFmt: DateTimeFormatter =
@@ -51,6 +51,22 @@ implicit lazy val myDateTimeParser: ArgParser[DateTime] =
       }
    }
 
+implicit lazy val ProductionTypeParser: ArgParser[ProductionType] =
+   SimpleArgParser.from("my-string") { input =>
+      input.toLowerCase() match {
+         case "wind"         => Right(ProductionType.Wind)
+         case "pv" | "solar" => Right(ProductionType.PV)
+         case _ => Left(Error.Other(s"""unknown production type: $input. Choose one from ${ProductionTypeNames}"""))
+      }
+   }
+
+enum ProductionType:
+   case PV
+   case Wind
+   def name = this.toString.toLowerCase()
+export ProductionType._
+val ProductionTypeNames = ProductionType.values.toList.map(v => s""""$v"""").mkString(", ")
+
 val epochDT = DateTime(Instant.EPOCH)
 
 final case class Options(
@@ -65,7 +81,10 @@ final case class Options(
     region: String = "Belgium",
     @Name("-nh")
     @ValueDescription("No header")
-    noHeader: Boolean = false)
+    noHeader: Boolean = false,
+    @Name("-pt")
+    @ValueDescription("Energy production type")
+    productionType: ProductionType = ProductionType.PV)
 
 object Main extends Command[Options]:
 
@@ -90,7 +109,7 @@ object Main extends Command[Options]:
       val nSamples = 96
       val region = options.region
       val startDate = formattedPeriodDate(options.startDate)
-      val dataset = Queries.selectDataset(options.startDate)
+      val dataset = QueriesPV.selectDataset(options.startDate)
 
       val tryResponse =
          Try(
@@ -98,7 +117,6 @@ object Main extends Command[Options]:
              dataset = dataset,
              startDateTime = startDate,
              region = region,
-             // gridconnectiontype = "Total",
              orderBy = "datetime",
              timezone = "Europe/Berlin",
              offset = 0,
