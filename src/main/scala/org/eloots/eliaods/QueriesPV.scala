@@ -1,31 +1,40 @@
 package org.eloots.eliaods
 
+import scala.util.Try
+
 import sttp.client4.quick.*
 import scala.xml.NodeSeq
 import com.github.nscala_time.time.Imports.*
 import org.joda.time.format.DateTimeFormatter
 import org.joda.time.DateTime
 
+import ujson.Value
+
 import QueryParametersPV._
 
 val outputDateTimeFmt: DateTimeFormatter =
    DateTimeFormat.forPattern("yyyy-MM-dd/HH:mm")
 
+def realtimeValue(in: Value): Double =
+   if in.isNull then 0 else in.num
+
 object QueriesPV:
 
-   def getPrices(
-       dataset: EliaPVPDatasetCodes,
-       startDateTime: String,
+   def getData(
+       startDate: DateTime,
        region: String,
        orderBy: String,
        offset: Int,
        limit: Int,
        timezone: String,
        includeLinks: String,
-       include_app_metas: String): String =
+       include_app_metas: String): Try[EliaPVData] =
+
+      val dataSet = QueriesPV.selectDataset(startDate)
+      val startDateTime = formattedPeriodDate(startDate)
 
       val queryParams = QueryParametersPV.queryParams(
-        dataSet = dataset,
+        dataSet = dataSet,
         startDateTime = startDateTime,
         orderBy = orderBy,
         timezone = timezone,
@@ -37,11 +46,29 @@ object QueriesPV:
 
       val getRequest =
          quickRequest
-            .get(uri"https://opendata.elia.be/api/explore/v2.1/catalog/datasets/${dataset.name}/records?$queryParams")
+            .get(uri"https://opendata.elia.be/api/explore/v2.1/catalog/datasets/${dataSet.name}/records?$queryParams")
             .contentType("application/json")
-      // println(s"GET request:\n$getRequest\n")
-      getRequest.send().body
-   end getPrices
+
+      for {
+         responsePV <- Try(getRequest.send().body)
+         responsePVJson = ujson.read(responsePV)
+         measuredPVField = dataSet match {
+            case ODS032 | ODS210 => "measured"
+            case ODS209          => "measured_upscaled"
+         }
+         dataPV: EliaPVData = (for {
+            row <- responsePVJson("results").arr
+            sampleDateTime = DateTime.parse(row("datetime").str)
+            measured = realtimeValue(row(measuredPVField))
+            monitoredCapacity = row("monitoredcapacity").num
+            mostRecentForecast = row("mostrecentforecast").num
+         } yield sampleDateTime -> (
+           PVMeasured = measured,
+           PVMostRecentForecast = mostRecentForecast,
+           PVMonitoredCapacity = monitoredCapacity,
+           PVLoadFactor = measured / monitoredCapacity)).toMap
+      } yield dataPV
+   end getData
 
    def getElement(xml: NodeSeq, key: String): String =
       (xml \\ key).text
@@ -59,3 +86,19 @@ object QueriesPV:
       if startDate < DateTime.parse("20261026", inputDateFmt) then ODS032
       else if startDate >= DateTime.now().withTimeAtStartOfDay() then ODS210
       else ODS209
+
+   def formatResultsPV(data: EliaPVData, noHeader: Boolean): Vector[String] =
+      val results = for {
+         dates = data.keySet.toVector.sorted
+         date <- dates
+         measured = data(date).PVMeasured
+         monitoredCapacity = data(date).PVMonitoredCapacity
+         mostRecentForecast = data(date).PVMostRecentForecast
+         loadFactor = data(date).PVLoadFactor
+
+      } yield f"""${date.toString(
+           CsvOutputDateTimeFmt)};$measured;$mostRecentForecast;$monitoredCapacity;$loadFactor%.3f"""
+      if noHeader then results
+      else ("DateTime;" + PVHeader) +: results
+
+   val PVHeader = "PV Measured;PV Most Recent Forecast;PV Monitored capacity;PV Loadfactor"

@@ -3,7 +3,6 @@ package org.eloots.eliaods
 import scala.util.{Try, Success, Failure}
 import com.github.nscala_time.time.Imports.*
 import org.joda.time.format.DateTimeFormatter
-import QueriesPV.getPrices
 import org.joda.time.Instant
 
 import caseapp.core.app.Command
@@ -11,16 +10,22 @@ import caseapp.core.argparser.{ArgParser, SimpleArgParser}
 import caseapp.core.Error
 
 import caseapp.{Name, RemainingArgs, ValueDescription}
-import ujson.Value
 
-import QueryParametersPV.EliaPVPDatasetCodes._
 import org.joda.time.DateTime
 
 val CsvOutputDateTimeFmt: DateTimeFormatter =
    DateTimeFormat.forPattern("yyyy-MM-dd HH:mm")
 
-type EliaPVOutputFormat =
-   Map[DateTime, (measured: Double, mostRecentForecast: Double, monitoredCapacity: Double, loadFactor: Double)]
+type EliaPVDataElement =
+   (PVMeasured: Double, PVMostRecentForecast: Double, PVMonitoredCapacity: Double, PVLoadFactor: Double)
+type EliaPVData = Map[DateTime, EliaPVDataElement]
+
+type EliaWindDataElement =
+   (windMeasured: Double, windMostRecentForecast: Double, windMonitoredCapacity: Double, windLoadFactor: Double)
+type EliaWindData = Map[DateTime, EliaWindDataElement]
+
+type EliaAgregateDataElement = (eliaPVDataElement: EliaPVDataElement, eliaWindDataElement: EliaWindDataElement)
+type EliaAgregateData = Map[DateTime, EliaAgregateDataElement]
 
 val inputDateFmt: DateTimeFormatter = DateTimeFormat.forPattern("yyyyMMdd")
 
@@ -75,69 +80,58 @@ final case class Options(
 
 object Main extends Command[Options]:
 
-   def realtimeValue(in: Value): Double =
-      if in.isNull then 0 else in.num
-
-   def formatPVresults(data: EliaPVOutputFormat, noHeader: Boolean): Vector[String] =
-      val results = for {
-         dates = data.keySet.toVector.sorted
-         date <- dates
-         measured = data(date).measured
-         monitoredCapacity = data(date).monitoredCapacity
-         mostRecentForecast = data(date).mostRecentForecast
-         loadFactor = data(date).loadFactor
-
-      } yield f"""${date.toString(
-           CsvOutputDateTimeFmt)};$measured;$mostRecentForecast;$monitoredCapacity;$loadFactor%.3f"""
-      if noHeader then results
-      else "DateTime;Measured;Most recent forecast;Monitored capacity;Loadfactor" +: results
-
    def run(options: Options, args: RemainingArgs): Unit = {
       val nSamples = 96
       val region = options.region
-      val startDate = formattedPeriodDate(options.startDate)
-      val dataset = QueriesPV.selectDataset(options.startDate)
 
-      val tryResponse =
-         Try(
-           getPrices(
-             dataset = dataset,
-             startDateTime = startDate,
-             region = region,
-             orderBy = "datetime",
-             timezone = "Europe/Berlin",
-             offset = 0,
-             limit = nSamples,
-             includeLinks = "false",
-             include_app_metas = "false"))
+      val PVData = QueriesPV.getData(
+        startDate = options.startDate,
+        region = region,
+        orderBy = "datetime",
+        timezone = "Europe/Berlin",
+        offset = 0,
+        limit = nSamples,
+        includeLinks = "false",
+        include_app_metas = "false")
 
-      tryResponse match {
-         case Success(response) =>
-            val responseJson = ujson.read(response)
-            val measuredField = dataset match {
-               case ODS032 | ODS210 => "measured"
-               case ODS209          => "measured_upscaled"
-            }
-            val data: EliaPVOutputFormat = (for {
-               row <- responseJson("results").arr
-               sampleDateTime = DateTime.parse(row("datetime").str)
-               measured = realtimeValue(row(measuredField))
-               monitoredCapacity = row("monitoredcapacity").num
-               mostRecentForecast = row("mostrecentforecast").num
-            } yield sampleDateTime -> (
-              measured = measured,
-              mostRecentForecast = mostRecentForecast,
-              monitoredCapacity = monitoredCapacity,
-              loadFactor = measured / monitoredCapacity)).toMap
+      val windData = QueriesWind.getData(
+        startDate = options.startDate,
+        orderBy = "datetime",
+        groupBy = "datetime",
+        timezone = "Europe/Berlin",
+        offset = 0,
+        limit = nSamples,
+        includeLinks = "false",
+        include_app_metas = "false")
 
-            println(s"""${formatPVresults(data, options.noHeader).mkString("\n")}""")
-         // val normalisedSolar: (r: Double, e: Double) = data.foldLeft((0.0d, 0.0d)) {
-         //    case ((realtime, estimate), (_, (r, e, _, _))) => (realtime + r, estimate + e)
-         // }
-         // println(s"Start date;Region;Realtime;Estimate")
-         // println(
-         //   f"${startDate};${region};${normalisedSolar.r / nSamples * 100.0}%3.3f;${normalisedSolar.e / nSamples * 100.0}%3.3f")
+      exitOnInconsistenciesInData(PVData, windData)
+
+      val mergedData = mergeData(PVData, windData)
+
+      mergedData match {
+         case Success(value) =>
+            println(s"""${QueriesAgregate.formatResultsAgregate(value, options.noHeader).mkString("\n")}""")
          case Failure(reason) =>
             println(reason.getMessage()); println(reason.getCause())
       }
    }
+
+   def exitOnInconsistenciesInData(pvData: Try[EliaPVData], windData: Try[EliaWindData]): Unit =
+      val PVKeySet = pvData.get.keySet
+      val WindKeySet = windData.get.keySet
+      if PVKeySet != WindKeySet then
+         System.err.println(s"No PV and Wind energy data found for the specified date")
+         System.exit(-1)
+
+   def mergeData(pvDataT: Try[EliaPVData], windDataT: Try[EliaWindData]): Try[Map[DateTime, EliaAgregateDataElement]] =
+      for {
+         pvData <- pvDataT
+         windData <- windDataT
+         sampleDateTimes = pvData.keySet.toVector.sorted
+         mergedData: Vector[(DateTime, EliaAgregateDataElement)] =
+            for {
+               sampleDateTime <- sampleDateTimes
+               pvSample = pvData(sampleDateTime)
+               windSample = windData(sampleDateTime)
+            } yield sampleDateTime -> ((pvSample, windSample))
+      } yield mergedData.toMap
