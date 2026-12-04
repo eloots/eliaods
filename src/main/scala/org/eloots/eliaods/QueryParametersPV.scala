@@ -15,6 +15,8 @@ package org.eloots.eliaods
 
 import scala.collection.mutable.{Map => MMap}
 
+type EliaDatasetCodes = QueryParametersPV.EliaPVPDatasetCodes | QueryParametersWind.EliaWindDatasetCodes
+
 object QueryParametersPV:
 
    enum EliaPVPDatasetCodes:
@@ -23,14 +25,6 @@ object QueryParametersPV:
       case ODS210 // Photovoltaic power production on Belgian grid (Near real-time)
       def name = this.toString.toLowerCase()
    export EliaPVPDatasetCodes._
-
-   enum EliaWindDatasetCodes:
-      case ODS086 // Wind power production on Belgian grid (Near real-time)
-      case ODS031 // Wind power production on Belgian grid (Historical)
-      def name = this.toString.toLowerCase()
-   export EliaWindDatasetCodes._
-
-   type EliaDatasetCodes = EliaPVPDatasetCodes | EliaWindDatasetCodes
 
    private val regionNameMapping = Map(
      "Antwerpen" -> "Antwerp",
@@ -51,7 +45,7 @@ object QueryParametersPV:
      "Flanders" -> "Flanders")
 
    def queryParams(
-       dataSet: EliaDatasetCodes,
+       dataSet: EliaPVPDatasetCodes,
        startDateTime: String,
        orderBy: String,
        timezone: String,
@@ -73,9 +67,6 @@ object QueryParametersPV:
          case ODS032 =>
             genericQueryParams("where") = s"""region="${regionNameMapping(region)}" AND datetime>="$startDateTime" """
          case ODS209 | ODS210 =>
-            genericQueryParams("where") =
-               s"""region="$region" AND gridconnectiontype = "Total" AND datetime>="$startDateTime" """
-         case _ =>
             genericQueryParams("where") =
                s"""region="$region" AND gridconnectiontype = "Total" AND datetime>="$startDateTime" """
       }
