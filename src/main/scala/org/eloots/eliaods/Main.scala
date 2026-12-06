@@ -16,16 +16,35 @@ import org.joda.time.DateTime
 val CsvOutputDateTimeFmt: DateTimeFormatter =
    DateTimeFormat.forPattern("yyyy-MM-dd HH:mm")
 
-type EliaPVDataElement =
+type EliaPVDataElements =
    (PVMeasured: Double, PVMostRecentForecast: Double, PVMonitoredCapacity: Double, PVLoadFactor: Double)
-type EliaPVData = Map[DateTime, EliaPVDataElement]
+type EliaPVData = Map[DateTime, EliaPVDataElements]
 
-type EliaWindDataElement =
+type EliaWindDataElements =
    (windMeasured: Double, windMostRecentForecast: Double, windMonitoredCapacity: Double, windLoadFactor: Double)
-type EliaWindData = Map[DateTime, EliaWindDataElement]
+type EliaWindData = Map[DateTime, EliaWindDataElements]
 
-type EliaAgregateDataElement = (eliaPVDataElement: EliaPVDataElement, eliaWindDataElement: EliaWindDataElement)
-type EliaAgregateData = Map[DateTime, EliaAgregateDataElement]
+type EliaAgregateDataElements = (
+    eliaPVDataElement: EliaPVDataElements,
+    eliaWindDataElement: EliaWindDataElements,
+    eliaProductionElements: EliaProductionDataElements)
+type EliaAgregateData = Map[DateTime, EliaAgregateDataElements]
+
+type EliaProductionDataElement = (generatedPower: Double)
+type EliaProductionDataElements = (
+    eliaProductionBiomass: Double,
+    eliaProductionEnergyStorage: Double,
+    eliaProductionNuclear: Double,
+    eliaProductionWindOffshore: Double,
+    eliaProductionWindOnshore: Double,
+    eliaProductionFossilGas: Double,
+    eliaProductionFossilOil: Double,
+    eliaProductionHydroPumpedStorage: Double,
+    eliaProductionHydroRunOfRiverAndPoundage: Double,
+    eliaProductionOther: Double,
+    eliaProductionWaste: Double,
+    eliaProductionSolar: Double)
+type EliaProductionData = Map[DateTime, EliaProductionDataElements]
 
 val inputDateFmt: DateTimeFormatter = DateTimeFormat.forPattern("yyyyMMdd")
 
@@ -104,9 +123,18 @@ object Main extends Command[Options]:
         includeLinks = "false",
         include_app_metas = "false")
 
-      exitOnInconsistenciesInData(PVData, windData)
+      val productionData = QueriesProduction.getData(
+        startDate = options.startDate,
+        orderBy = "datetime",
+        timezone = "Europe/Berlin",
+        offset = 0,
+        limit = nSamples,
+        includeLinks = "false",
+        include_app_metas = "false")
 
-      val mergedData = mergeData(PVData, windData)
+      exitOnInconsistenciesInData(PVData, windData, productionData)
+
+      val mergedData = mergeData(PVData, windData, productionData)
 
       mergedData match {
          case Success(value) =>
@@ -116,22 +144,31 @@ object Main extends Command[Options]:
       }
    }
 
-   def exitOnInconsistenciesInData(pvData: Try[EliaPVData], windData: Try[EliaWindData]): Unit =
+   def exitOnInconsistenciesInData(
+       pvData: Try[EliaPVData],
+       windData: Try[EliaWindData],
+       productionData: Try[EliaProductionData]): Unit =
       val PVKeySet = pvData.get.keySet
-      val WindKeySet = windData.get.keySet
-      if PVKeySet != WindKeySet then
-         System.err.println(s"No PV and Wind energy data found for the specified date")
+      val windKeySet = windData.get.keySet
+      val productionKeySet = productionData.get.keySet
+      if PVKeySet != windKeySet || PVKeySet != productionKeySet then
+         System.err.println(s"No PV/Wind energy and production data found for the specified date")
          System.exit(-1)
 
-   def mergeData(pvDataT: Try[EliaPVData], windDataT: Try[EliaWindData]): Try[Map[DateTime, EliaAgregateDataElement]] =
+   def mergeData(
+       pvDataT: Try[EliaPVData],
+       windDataT: Try[EliaWindData],
+       productionDataT: Try[EliaProductionData]): Try[Map[DateTime, EliaAgregateDataElements]] =
       for {
          pvData <- pvDataT
          windData <- windDataT
+         productionData <- productionDataT
          sampleDateTimes = pvData.keySet.toVector.sorted
-         mergedData: Vector[(DateTime, EliaAgregateDataElement)] =
+         mergedData: Vector[(DateTime, EliaAgregateDataElements)] =
             for {
                sampleDateTime <- sampleDateTimes
                pvSample = pvData(sampleDateTime)
                windSample = windData(sampleDateTime)
-            } yield sampleDateTime -> ((pvSample, windSample))
+               productionSample = productionData(sampleDateTime)
+            } yield sampleDateTime -> ((pvSample, windSample, productionSample))
       } yield mergedData.toMap

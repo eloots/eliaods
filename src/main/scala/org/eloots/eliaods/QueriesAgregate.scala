@@ -20,13 +20,33 @@ object QueriesAgregate:
          agregateMostRecentForecast = pvMostRecentForecast + windMostRecentForecast
          agregateMonitoredCapacity = pvMonitoredCapacity + windMonitoredCapacity
          agregateLoadFactor = agregateMeasured / agregateMonitoredCapacity
+         eliaProductionBiomass = data(date).eliaProductionElements.eliaProductionBiomass
+         eliaProductionEnergyStorage = data(date).eliaProductionElements.eliaProductionEnergyStorage
+         eliaProductionNuclear = data(date).eliaProductionElements.eliaProductionNuclear
+         eliaProductionWindOffshore = data(date).eliaProductionElements.eliaProductionWindOffshore
+         eliaProductionWindOnshore = data(date).eliaProductionElements.eliaProductionWindOnshore
+         eliaProductionFossilGas = data(date).eliaProductionElements.eliaProductionFossilGas
+         eliaProductionFossilOil = data(date).eliaProductionElements.eliaProductionFossilOil
+         eliaProductionHydroPumpedStorage = data(date).eliaProductionElements.eliaProductionHydroPumpedStorage
+         eliaProductionHydroRunOfRiverAndPoundage = data(date).eliaProductionElements.eliaProductionHydroRunOfRiverAndPoundage
+         eliaProductionOther = data(date).eliaProductionElements.eliaProductionOther
+         eliaProductionWaste = data(date).eliaProductionElements.eliaProductionWaste
+         eliaProductionSolar = data(date).eliaProductionElements.eliaProductionSolar
       } yield f"""${date.toString(CsvOutputDateTimeFmt)};""" +
+         // Photovoltaic stats
          f"""$pvMeasured;$pvMostRecentForecast;$pvMonitoredCapacity;$pvLoadFactor%.6f;""" +
+         // Wind stats
          f"""$windMeasured%.3f;$windMostRecentForecast%.3f;$windMonitoredCapacity%.3f;$windLoadFactor%.6f;""" +
-         f"""$agregateMeasured%.3f;$agregateMostRecentForecast%.3f;$agregateMonitoredCapacity%.3f;$agregateLoadFactor%.6f"""
+         // Aggregate Photovoltaic/Wind stats
+         f"""$agregateMeasured%.3f;$agregateMostRecentForecast%.3f;$agregateMonitoredCapacity%.3f;$agregateLoadFactor%.6f;""" +
+         // Production stats
+         f"""$eliaProductionBiomass%.3f;$eliaProductionEnergyStorage%.3f;$eliaProductionNuclear%.3f;""" +
+         f"""$eliaProductionWindOffshore%.3f;$eliaProductionWindOnshore%.3f;$eliaProductionFossilGas%.3f;""" +
+         f"""$eliaProductionFossilOil%.3f;$eliaProductionHydroPumpedStorage%.3f;$eliaProductionHydroRunOfRiverAndPoundage%.3f;""" +
+         f"""$eliaProductionOther%.3f;$eliaProductionWaste%.3f;$eliaProductionSolar%.3f"""
       if noHeader then results
       else ("DateTime;" + agregateFullHeader) +: results
 
    val agregateHeader =
-      """Agregate Measured;Agregate Most Recent Forecast;Agregate Monitored Capacity;Agregate Load Factor"""
-   val agregateFullHeader = QueriesPV.PVHeader + ";" + QueriesWind.windHeader + ";" + agregateHeader
+      """PVW Agregate Measured;PVW Agregate Most Recent Forecast;PVW Agregate Monitored Capacity;PVW Agregate Load Factor"""
+   val agregateFullHeader = QueriesPV.PVHeader + ";" + QueriesWind.windHeader + ";" + agregateHeader + ";" + QueriesProduction.productionHeader
