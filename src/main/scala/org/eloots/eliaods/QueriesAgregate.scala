@@ -3,6 +3,10 @@ package org.eloots.eliaods
 import org.eloots.eliaods.QueriesPV
 import org.eloots.eliaods.QueriesWind
 
+import org.joda.time.format.ISODateTimeFormat
+
+val IsoNoMillis = ISODateTimeFormat.dateTimeNoMillis()
+
 object QueriesAgregate:
    def formatResultsAgregate(data: EliaAgregateData, noHeader: Boolean, addProductionData: Boolean): Vector[String] =
       val dates = data.keySet.toVector.sorted
@@ -20,25 +24,29 @@ object QueriesAgregate:
          agregateMostRecentForecast = pvMostRecentForecast + windMostRecentForecast
          agregateMonitoredCapacity = pvMonitoredCapacity + windMonitoredCapacity
          agregateLoadFactor = agregateMeasured / agregateMonitoredCapacity
-         pDat: Option[EliaProductionDataElements] =
-            if data(date).eliaProductionElements.isDefined then
-               Some(
-                  (eliaProductionBiomass = data(date).eliaProductionElements.get.eliaProductionBiomass,
-                  eliaProductionEnergyStorage = data(date).eliaProductionElements.get.eliaProductionEnergyStorage,
-                  eliaProductionNuclear = data(date).eliaProductionElements.get.eliaProductionNuclear,
-                  eliaProductionWindOffshore = data(date).eliaProductionElements.get.eliaProductionWindOffshore,
-                  eliaProductionWindOnshore = data(date).eliaProductionElements.get.eliaProductionWindOnshore,
-                  eliaProductionFossilGas = data(date).eliaProductionElements.get.eliaProductionFossilGas,
-                  eliaProductionFossilOil = data(date).eliaProductionElements.get.eliaProductionFossilOil,
-                  eliaProductionHydroPumpedStorage = data(date).eliaProductionElements.get.eliaProductionHydroPumpedStorage,
-                  eliaProductionHydroRunOfRiverAndPoundage = data(date).eliaProductionElements.get.eliaProductionHydroRunOfRiverAndPoundage,
-                  eliaProductionOther = data(date).eliaProductionElements.get.eliaProductionOther,
-                  eliaProductionWaste = data(date).eliaProductionElements.get.eliaProductionWaste,
-                  eliaProductionSolar = data(date).eliaProductionElements.get.eliaProductionSolar))
-            else
-               None
+         productionDataO: Option[EliaProductionDataElements] =
+            data(date).eliaProductionElementsO match
+               case Some(eliaProductionElements) =>
+                  Some(
+                    (
+                      eliaProductionBiomass = eliaProductionElements.eliaProductionBiomass,
+                      eliaProductionEnergyStorage = eliaProductionElements.eliaProductionEnergyStorage,
+                      eliaProductionNuclear = eliaProductionElements.eliaProductionNuclear,
+                      eliaProductionWindOffshore = eliaProductionElements.eliaProductionWindOffshore,
+                      eliaProductionWindOnshore = eliaProductionElements.eliaProductionWindOnshore,
+                      eliaProductionFossilGas = eliaProductionElements.eliaProductionFossilGas,
+                      eliaProductionFossilOil = eliaProductionElements.eliaProductionFossilOil,
+                      eliaProductionHydroPumpedStorage = eliaProductionElements.eliaProductionHydroPumpedStorage,
+                      eliaProductionHydroRunOfRiverAndPoundage =
+                         eliaProductionElements.eliaProductionHydroRunOfRiverAndPoundage,
+                      eliaProductionOther = eliaProductionElements.eliaProductionOther,
+                      eliaProductionWaste = eliaProductionElements.eliaProductionWaste,
+                      eliaProductionSolar = eliaProductionElements.eliaProductionSolar))
+               case None =>
+                  None
       } yield {
          f"""${date.toString(CsvOutputDateTimeFmt)};""" +
+         f"""${IsoNoMillis.print(date)};""" +
          // Photovoltaic stats
          f"""$pvMeasured;$pvMostRecentForecast;$pvMonitoredCapacity;$pvLoadFactor%.6f;""" +
          // Wind stats
@@ -46,24 +54,25 @@ object QueriesAgregate:
          // Aggregate Photovoltaic/Wind stats
          f"""$agregateMeasured%.3f;$agregateMostRecentForecast%.3f;$agregateMonitoredCapacity%.3f;$agregateLoadFactor%.6f""" +
          // Maybe Production stats
-         (if pDat.isDefined then
-            val productionData = pDat.get
-            ";" +
-            f"""${productionData.eliaProductionBiomass}%.3f;${productionData.eliaProductionEnergyStorage}%.3f;${productionData.eliaProductionNuclear}%.3f;""" +
-            f"""${productionData.eliaProductionWindOffshore}%.3f;${productionData.eliaProductionWindOnshore}%.3f;${productionData.eliaProductionFossilGas}%.3f;""" +
-            f"""${productionData.eliaProductionFossilOil}%.3f;${productionData.eliaProductionHydroPumpedStorage}%.3f;${productionData.eliaProductionHydroRunOfRiverAndPoundage}%.3f;""" +
-            f"""${productionData.eliaProductionOther}%.3f;${productionData.eliaProductionWaste}%.3f;${productionData.eliaProductionSolar}%.3f"""
-         else
-            "")
+         (
+           productionDataO match
+              case Some(productionData) =>
+                 ";" +
+                 f"""${productionData.eliaProductionBiomass}%.3f;${productionData.eliaProductionEnergyStorage}%.3f;${productionData.eliaProductionNuclear}%.3f;""" +
+                 f"""${productionData.eliaProductionWindOffshore}%.3f;${productionData.eliaProductionWindOnshore}%.3f;${productionData.eliaProductionFossilGas}%.3f;""" +
+                 f"""${productionData.eliaProductionFossilOil}%.3f;${productionData.eliaProductionHydroPumpedStorage}%.3f;${productionData.eliaProductionHydroRunOfRiverAndPoundage}%.3f;""" +
+                 f"""${productionData.eliaProductionOther}%.3f;${productionData.eliaProductionWaste}%.3f;${productionData.eliaProductionSolar}%.3f"""
+              case None =>
+                 ""
+         )
       }
-         
+
       if noHeader then results
-      else ("DateTime;" + agregateFullHeader(addProductionData)) +: results
+      else ("DateTime;DateTime UTC;" + agregateFullHeader(addProductionData)) +: results
 
    val agregateHeader =
       """PVW Agregate Measured;PVW Agregate Most Recent Forecast;PVW Agregate Monitored Capacity;PVW Agregate Load Factor"""
-   def agregateFullHeader(addProductionHeader: Boolean) = 
+   def agregateFullHeader(addProductionHeader: Boolean) =
       if addProductionHeader then
          QueriesPV.PVHeader + ";" + QueriesWind.windHeader + ";" + agregateHeader + ";" + QueriesProduction.productionHeader
-      else
-         QueriesPV.PVHeader + ";" + QueriesWind.windHeader + ";" + agregateHeader
+      else QueriesPV.PVHeader + ";" + QueriesWind.windHeader + ";" + agregateHeader
