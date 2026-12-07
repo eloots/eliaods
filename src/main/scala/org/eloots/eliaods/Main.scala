@@ -27,7 +27,7 @@ type EliaWindData = Map[DateTime, EliaWindDataElements]
 type EliaAgregateDataElements = (
     eliaPVDataElement: EliaPVDataElements,
     eliaWindDataElement: EliaWindDataElements,
-    eliaProductionElements: EliaProductionDataElements)
+    eliaProductionElements: Option[EliaProductionDataElements])
 type EliaAgregateData = Map[DateTime, EliaAgregateDataElements]
 
 type EliaProductionDataElement = (generatedPower: Double)
@@ -62,21 +62,21 @@ implicit lazy val myDateTimeParser: ArgParser[DateTime] =
       }
    }
 
-implicit lazy val ProductionTypeParser: ArgParser[ProductionType] =
-   SimpleArgParser.from("my-string") { input =>
-      input.toLowerCase() match {
-         case "wind"         => Right(ProductionType.Wind)
-         case "pv" | "solar" => Right(ProductionType.PV)
-         case _ => Left(Error.Other(s"""unknown production type: $input. Choose one from ${ProductionTypeNames}"""))
-      }
-   }
+// implicit lazy val ProductionTypeParser: ArgParser[ProductionType] =
+//    SimpleArgParser.from("my-string") { input =>
+//       input.toLowerCase() match {
+//          case "wind"         => Right(ProductionType.Wind)
+//          case "pv" | "solar" => Right(ProductionType.PV)
+//          case _ => Left(Error.Other(s"""unknown production type: $input. Choose one from ${ProductionTypeNames}"""))
+//       }
+//    }
 
-enum ProductionType:
-   case PV
-   case Wind
-   def name = this.toString.toLowerCase()
-export ProductionType._
-val ProductionTypeNames = ProductionType.values.toList.map(v => s""""$v"""").mkString(", ")
+// enum ProductionType:
+//    case PV
+//    case Wind
+//    def name = this.toString.toLowerCase()
+// export ProductionType._
+// val ProductionTypeNames = ProductionType.values.toList.map(v => s""""$v"""").mkString(", ")
 
 val epochDT = DateTime(Instant.EPOCH)
 
@@ -84,18 +84,18 @@ final case class Options(
     @Name("-sd")
     @ValueDescription("Start date for pricing")
     startDate: DateTime = DateTime.now(),
-    @Name("-ed")
-    @ValueDescription("End date for pricing")
-    endDate: DateTime = epochDT,
+   //  @Name("-ed")
+   //  @ValueDescription("End date for pricing")
+   //  endDate: DateTime = epochDT,
     @Name("-region")
     @ValueDescription("Region")
     region: String = "Belgium",
     @Name("-nh")
     @ValueDescription("No header")
     noHeader: Boolean = false,
-    @Name("-pt")
-    @ValueDescription("Energy production type")
-    productionType: ProductionType = ProductionType.PV)
+    @Name("-add-production")
+    @ValueDescription("Report overall production by source")
+    addProductionData: Boolean = false)
 
 object Main extends Command[Options]:
 
@@ -112,6 +112,7 @@ object Main extends Command[Options]:
         limit = nSamples,
         includeLinks = "false",
         include_app_metas = "false")
+      println(s"PVData # records = ${PVData.get.size}")
 
       val windData = QueriesWind.getData(
         startDate = options.startDate,
@@ -122,15 +123,19 @@ object Main extends Command[Options]:
         limit = nSamples,
         includeLinks = "false",
         include_app_metas = "false")
+      println(s"Wind Data # records = ${windData.get.size}")
 
-      val productionData = QueriesProduction.getData(
-        startDate = options.startDate,
-        orderBy = "datetime",
-        timezone = "Europe/Berlin",
-        offset = 0,
-        limit = nSamples,
-        includeLinks = "false",
-        include_app_metas = "false")
+      val productionData = if options.addProductionData then
+         Some(QueriesProduction.getData(
+            startDate = options.startDate,
+            orderBy = "datetime",
+            timezone = "Europe/Berlin",
+            offset = 0,
+            limit = nSamples,
+            includeLinks = "false",
+            include_app_metas = "false"))
+         else
+            None
 
       exitOnInconsistenciesInData(PVData, windData, productionData)
 
@@ -138,7 +143,7 @@ object Main extends Command[Options]:
 
       mergedData match {
          case Success(value) =>
-            println(s"""${QueriesAgregate.formatResultsAgregate(value, options.noHeader).mkString("\n")}""")
+            println(s"""${QueriesAgregate.formatResultsAgregate(value, options.noHeader, options.addProductionData).mkString("\n")}""")
          case Failure(reason) =>
             println(reason.getMessage()); println(reason.getCause())
       }
@@ -147,28 +152,50 @@ object Main extends Command[Options]:
    def exitOnInconsistenciesInData(
        pvData: Try[EliaPVData],
        windData: Try[EliaWindData],
-       productionData: Try[EliaProductionData]): Unit =
+       productionData: Option[Try[EliaProductionData]]): Unit =
       val PVKeySet = pvData.get.keySet
       val windKeySet = windData.get.keySet
-      val productionKeySet = productionData.get.keySet
-      if PVKeySet != windKeySet || PVKeySet != productionKeySet then
-         System.err.println(s"No PV/Wind energy and production data found for the specified date")
-         System.exit(-1)
+
+      if productionData.isDefined then
+         val productionKeySet = productionData.get.get.keySet
+      
+         if PVKeySet != windKeySet || PVKeySet != productionKeySet then
+            System.err.println(s"No PV/Wind energy and production data found for the specified date")
+            System.exit(-1)
+      else
+         if PVKeySet != windKeySet then
+            System.err.println(s"No PV/Wind energy data found for the specified date")
+            System.exit(-1)
+
 
    def mergeData(
        pvDataT: Try[EliaPVData],
        windDataT: Try[EliaWindData],
-       productionDataT: Try[EliaProductionData]): Try[Map[DateTime, EliaAgregateDataElements]] =
-      for {
-         pvData <- pvDataT
-         windData <- windDataT
-         productionData <- productionDataT
-         sampleDateTimes = pvData.keySet.toVector.sorted
-         mergedData: Vector[(DateTime, EliaAgregateDataElements)] =
-            for {
-               sampleDateTime <- sampleDateTimes
-               pvSample = pvData(sampleDateTime)
-               windSample = windData(sampleDateTime)
-               productionSample = productionData(sampleDateTime)
-            } yield sampleDateTime -> ((pvSample, windSample, productionSample))
-      } yield mergedData.toMap
+       productionDataOT: Option[Try[EliaProductionData]]): Try[Map[DateTime, EliaAgregateDataElements]] =
+      if productionDataOT.isDefined then
+         for {
+            productionDataT = productionDataOT.get
+            pvData <- pvDataT
+            windData <- windDataT
+            productionData <- productionDataT
+            sampleDateTimes = pvData.keySet.toVector.sorted
+            mergedData: Vector[(DateTime, EliaAgregateDataElements)] =
+               for {
+                  sampleDateTime <- sampleDateTimes
+                  pvSample = pvData(sampleDateTime)
+                  windSample = windData(sampleDateTime)
+                  productionSample = productionData(sampleDateTime)
+               } yield sampleDateTime -> ((pvSample, windSample, Some(productionSample)))
+         } yield mergedData.toMap
+      else
+         for {
+            pvData <- pvDataT
+            windData <- windDataT
+            sampleDateTimes = pvData.keySet.toVector.sorted
+            mergedData: Vector[(DateTime, EliaAgregateDataElements)] =
+               for {
+                  sampleDateTime <- sampleDateTimes
+                  pvSample = pvData(sampleDateTime)
+                  windSample = windData(sampleDateTime)
+               } yield sampleDateTime -> ((pvSample, windSample, None))
+         } yield mergedData.toMap
