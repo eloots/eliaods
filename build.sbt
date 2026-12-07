@@ -35,7 +35,7 @@ lazy val root = project
 
      libraryDependencies ++= Seq(
        "org.scala-lang" %% "toolkit" % "0.7.0",
-       "com.github.alexarchambault" %% "case-app" % "2.1.0",
+       "com.github.alexarchambault" %% "case-app" % "2.2.0",
        "org.scala-lang" %% "toolkit" % "0.7.0",
        "com.github.nscala-time" %% "nscala-time" % "3.0.0",
        "org.scala-lang.modules" %% "scala-xml" % "2.4.0",
