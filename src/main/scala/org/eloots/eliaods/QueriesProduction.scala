@@ -13,7 +13,7 @@
 
 package org.eloots.eliaods
 
-import scala.util.Try
+import scala.util.{Try, Success, Failure}
 
 import sttp.client4.quick.*
 import scala.xml.NodeSeq
@@ -25,6 +25,9 @@ import ujson.Value
 import QueryParametersProduction._
 
 object QueriesProduction:
+   // Assumption: Data elements for the specified fuel type may not be available for the given start date.
+   // In that case, the missing data for that fuel type are set to 0.0d and the data time for the overall
+   // reported data is taken from the Biomass fuel type data elements
    def getData(
        startDate: DateTime,
        orderBy: String,
@@ -161,18 +164,29 @@ object QueriesProduction:
                dt <- eliaProductionBiomass.keys.toVector.sorted
             } yield dt -> (
               eliaProductionBiomass = eliaProductionBiomass(dt).generatedPower,
-              eliaProductionEnergyStorage = eliaProductionEnergyStorage(dt).generatedPower,
-              eliaProductionNuclear = eliaProductionNuclear(dt).generatedPower,
-              eliaProductionWindOffshore = eliaProductionWindOffshore(dt).generatedPower,
-              eliaProductionWindOnshore = eliaProductionWindOnshore(dt).generatedPower,
-              eliaProductionFossilGas = eliaProductionFossilGas(dt).generatedPower,
-              eliaProductionFossilOil = eliaProductionFossilOil(dt).generatedPower,
-              eliaProductionHydroPumpedStorage = eliaProductionHydroPumpedStorage(dt).generatedPower,
-              eliaProductionHydroRunOfRiverAndPoundage = eliaProductionHydroRunOfRiverAndPoundage(dt).generatedPower,
-              eliaProductionOther = eliaProductionOther(dt).generatedPower,
-              eliaProductionWaste = eliaProductionWaste(dt).generatedPower,
-              eliaProductionSolar = eliaProductionSolar(dt).generatedPower)).toMap
+              eliaProductionEnergyStorage =
+                 productionElementGeneratedPowerWithDefaultZero(eliaProductionEnergyStorage, dt),
+              eliaProductionNuclear = productionElementGeneratedPowerWithDefaultZero(eliaProductionNuclear, dt),
+              eliaProductionWindOffshore =
+                 productionElementGeneratedPowerWithDefaultZero(eliaProductionWindOffshore, dt),
+              eliaProductionWindOnshore = productionElementGeneratedPowerWithDefaultZero(eliaProductionWindOnshore, dt),
+              eliaProductionFossilGas = productionElementGeneratedPowerWithDefaultZero(eliaProductionFossilGas, dt),
+              eliaProductionFossilOil = productionElementGeneratedPowerWithDefaultZero(eliaProductionFossilOil, dt),
+              eliaProductionHydroPumpedStorage =
+                 productionElementGeneratedPowerWithDefaultZero(eliaProductionHydroPumpedStorage, dt),
+              eliaProductionHydroRunOfRiverAndPoundage =
+                 productionElementGeneratedPowerWithDefaultZero(eliaProductionHydroRunOfRiverAndPoundage, dt),
+              eliaProductionOther = productionElementGeneratedPowerWithDefaultZero(eliaProductionOther, dt),
+              eliaProductionWaste = productionElementGeneratedPowerWithDefaultZero(eliaProductionWaste, dt),
+              eliaProductionSolar = productionElementGeneratedPowerWithDefaultZero(eliaProductionSolar, dt))).toMap
       } yield data
+
+   def productionElementGeneratedPowerWithDefaultZero(
+       data: Map[DateTime, EliaProductionDataElement],
+       dt: DateTime): Double =
+      Try(data(dt).generatedPower) match
+         case Success(value) => value
+         case Failure(_)     => 0.0d
 
    def getDataElement(
        startDate: DateTime,
@@ -215,7 +229,8 @@ object QueriesProduction:
       } yield dataProduction
    end getDataElement
 
-   @annotation.nowarn def selectDataset(startDate: DateTime): EliaProductionDatasetCodes =
+   @annotation.nowarn
+   def selectDataset(startDate: DateTime): EliaProductionDatasetCodes =
       ODS201
 
    def getElement(xml: NodeSeq, key: String): String =
@@ -230,4 +245,5 @@ object QueriesProduction:
       }
       positions.map(position => (startTime + (timeIncrement * (position - 1)).minutes).toString(outputDateTimeFmt))
 
-   val productionHeader = "Production Biomass;Production Energy Storage;Production Nuclear;Production Wind Offshore;Production Wind Onshore;Production Fossil Gas;Production Fossil Oil;Production Hydro Pumped Storage;Production Hydro RunOf River And Poundage;Production Other;Production Waste;Production Solar"
+   val productionHeader =
+      "Production Biomass;Production Energy Storage;Production Nuclear;Production Wind Offshore;Production Wind Onshore;Production Fossil Gas;Production Fossil Oil;Production Hydro Pumped Storage;Production Hydro RunOf River And Poundage;Production Other;Production Waste;Production Solar"
