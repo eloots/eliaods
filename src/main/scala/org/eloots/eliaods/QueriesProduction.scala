@@ -149,27 +149,54 @@ object QueriesProduction:
          data: EliaProductionData =
             (for {
                dt <- eliaProductionBiomass.keys.toVector.sorted
-            } yield dt -> (
-              eliaProductionBiomass = eliaProductionBiomass(dt).generatedPower,
-              eliaProductionEnergyStorage =
-                 productionElementGeneratedPowerWithDefaultZero(eliaProductionEnergyStorage, dt),
-              eliaProductionNuclear = productionElementGeneratedPowerWithDefaultZero(eliaProductionNuclear, dt),
-              eliaProductionWindOffshore =
-                 productionElementGeneratedPowerWithDefaultZero(eliaProductionWindOffshore, dt),
-              eliaProductionWindOnshore = productionElementGeneratedPowerWithDefaultZero(eliaProductionWindOnshore, dt),
-              eliaProductionFossilGas = productionElementGeneratedPowerWithDefaultZero(eliaProductionFossilGas, dt),
-              eliaProductionFossilOil = productionElementGeneratedPowerWithDefaultZero(eliaProductionFossilOil, dt),
-              eliaProductionHydroPumpedStorage =
-                 productionElementGeneratedPowerWithDefaultZero(eliaProductionHydroPumpedStorage, dt),
-              eliaProductionHydroRunOfRiverAndPoundage =
-                 productionElementGeneratedPowerWithDefaultZero(eliaProductionHydroRunOfRiverAndPoundage, dt),
-              eliaProductionOther = productionElementGeneratedPowerWithDefaultZero(eliaProductionOther, dt),
-              eliaProductionWaste = productionElementGeneratedPowerWithDefaultZero(eliaProductionWaste, dt),
-              eliaProductionSolar = productionElementGeneratedPowerWithDefaultZero(eliaProductionSolar, dt))).toMap
+            } yield dt -> {
+               val eliaProductionBiomassElement = eliaProductionBiomass(dt).generatedPower
+               val eliaProductionEnergyStorageElement =
+                  productionElementGeneratedPowerWithDefaultZero(eliaProductionEnergyStorage, dt)
+               val eliaProductionNuclearElement =
+                  productionElementGeneratedPowerWithDefaultZero(eliaProductionNuclear, dt)
+               val eliaProductionWindOffshoreElement =
+                  productionElementGeneratedPowerWithDefaultZero(eliaProductionWindOffshore, dt)
+               val eliaProductionWindOnshoreElement =
+                  productionElementGeneratedPowerWithDefaultZero(eliaProductionWindOnshore, dt)
+               val eliaProductionFossilGasElement =
+                  productionElementGeneratedPowerWithDefaultZero(eliaProductionFossilGas, dt)
+               val eliaProductionFossilOilElement =
+                  productionElementGeneratedPowerWithDefaultZero(eliaProductionFossilOil, dt)
+               val eliaProductionHydroPumpedStorageElement =
+                  productionElementGeneratedPowerWithDefaultZero(eliaProductionHydroPumpedStorage, dt)
+               val eliaProductionHydroRunOfRiverAndPoundageElement =
+                  productionElementGeneratedPowerWithDefaultZero(eliaProductionHydroRunOfRiverAndPoundage, dt)
+               val eliaProductionOtherElement = productionElementGeneratedPowerWithDefaultZero(eliaProductionOther, dt)
+               val eliaProductionWasteElement = productionElementGeneratedPowerWithDefaultZero(eliaProductionWaste, dt)
+               val eliaProductionSolarElement = productionElementGeneratedPowerWithDefaultZero(eliaProductionSolar, dt)
+               val eliaProductionAllRenewablesElement =
+                  eliaProductionBiomassElement + eliaProductionEnergyStorageElement +
+                     eliaProductionWindOffshoreElement + eliaProductionWindOnshoreElement +
+                     eliaProductionHydroPumpedStorageElement + eliaProductionHydroRunOfRiverAndPoundageElement +
+                     eliaProductionWasteElement + eliaProductionSolarElement
+               val eliaProductionAllRenewablesAndNuclearElement =
+                  eliaProductionAllRenewablesElement + eliaProductionNuclearElement
+               (
+                 eliaProductionBiomass = eliaProductionBiomassElement,
+                 eliaProductionEnergyStorage = eliaProductionEnergyStorageElement,
+                 eliaProductionNuclear = eliaProductionNuclearElement,
+                 eliaProductionWindOffshore = eliaProductionWindOffshoreElement,
+                 eliaProductionWindOnshore = eliaProductionWindOnshoreElement,
+                 eliaProductionFossilGas = eliaProductionFossilGasElement,
+                 eliaProductionFossilOil = eliaProductionFossilOilElement,
+                 eliaProductionHydroPumpedStorage = eliaProductionHydroPumpedStorageElement,
+                 eliaProductionHydroRunOfRiverAndPoundage = eliaProductionHydroRunOfRiverAndPoundageElement,
+                 eliaProductionOther = eliaProductionOtherElement,
+                 eliaProductionWaste = eliaProductionWasteElement,
+                 eliaProductionSolar = eliaProductionSolarElement,
+                 eliaProductionAllRenewables = eliaProductionAllRenewablesElement,
+                 eliaProductionAllRenewablesAndNuclear = eliaProductionAllRenewablesAndNuclearElement)
+            }).toMap
       } yield data
 
    def productionElementGeneratedPowerWithDefaultZero(
-       data: Map[DateTime, EliaProductionDataElement],
+       data: Map[DateTime, EliaProductionDataElementPower],
        dt: DateTime): Double =
       Try(data(dt).generatedPower) match
          case Success(value) => value
@@ -183,7 +210,7 @@ object QueriesProduction:
        limit: Int,
        timezone: String,
        includeLinks: String,
-       include_app_metas: String): Try[Map[DateTime, EliaProductionDataElement]] =
+       include_app_metas: String): Try[Map[DateTime, EliaProductionDataElementPower]] =
 
       val dataSet = selectDataset(startDate)
       val startDateTime = formattedPeriodDate(startDate)
@@ -208,7 +235,7 @@ object QueriesProduction:
          responseProduction <- Try(getRequest.send().body)
          responseProductionJson = ujson.read(responseProduction)
 
-         dataProduction: Map[DateTime, EliaProductionDataElement] = (for {
+         dataProduction: Map[DateTime, EliaProductionDataElementPower] = (for {
             row <- responseProductionJson("results").arr
             sampleDateTime = DateTime.parse(row("datetime").str)
             generatedPower = realtimeValue(row("generatedpower"))
@@ -233,4 +260,4 @@ object QueriesProduction:
       positions.map(position => (startTime + (timeIncrement * (position - 1)).minutes).toString(outputDateTimeFmt))
 
    val productionHeader =
-      "Production Biomass;Production Energy Storage;Production Nuclear;Production Wind Offshore;Production Wind Onshore;Production Fossil Gas;Production Fossil Oil;Production Hydro Pumped Storage;Production Hydro RunOf River And Poundage;Production Other;Production Waste;Production Solar"
+      "Production Biomass;Production Energy Storage;Production Nuclear;Production Wind Offshore;Production Wind Onshore;Production Fossil Gas;Production Fossil Oil;Production Hydro Pumped Storage;Production Hydro RunOf River And Poundage;Production Other;Production Waste;Production Solar;Production All Renewables;Production All Renewables And Nuclear"

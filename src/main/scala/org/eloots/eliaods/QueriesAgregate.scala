@@ -41,7 +41,10 @@ object QueriesAgregate:
                          eliaProductionElements.eliaProductionHydroRunOfRiverAndPoundage,
                       eliaProductionOther = eliaProductionElements.eliaProductionOther,
                       eliaProductionWaste = eliaProductionElements.eliaProductionWaste,
-                      eliaProductionSolar = eliaProductionElements.eliaProductionSolar))
+                      eliaProductionSolar = eliaProductionElements.eliaProductionSolar,
+                      eliaProductionAllRenewables = eliaProductionElements.eliaProductionAllRenewables,
+                      eliaProductionAllRenewablesAndNuclear =
+                         eliaProductionElements.eliaProductionAllRenewablesAndNuclear))
                case None =>
                   None
       } yield {
@@ -61,7 +64,8 @@ object QueriesAgregate:
                  f"""${productionData.eliaProductionBiomass}%.3f;${productionData.eliaProductionEnergyStorage}%.3f;${productionData.eliaProductionNuclear}%.3f;""" +
                  f"""${productionData.eliaProductionWindOffshore}%.3f;${productionData.eliaProductionWindOnshore}%.3f;${productionData.eliaProductionFossilGas}%.3f;""" +
                  f"""${productionData.eliaProductionFossilOil}%.3f;${productionData.eliaProductionHydroPumpedStorage}%.3f;${productionData.eliaProductionHydroRunOfRiverAndPoundage}%.3f;""" +
-                 f"""${productionData.eliaProductionOther}%.3f;${productionData.eliaProductionWaste}%.3f;${productionData.eliaProductionSolar}%.3f"""
+                 f"""${productionData.eliaProductionOther}%.3f;${productionData.eliaProductionWaste}%.3f;${productionData.eliaProductionSolar}%.3f;""" +
+                 f"""${productionData.eliaProductionAllRenewables}%.3f;${productionData.eliaProductionAllRenewablesAndNuclear}%.3f"""
               case None =>
                  ""
          )
