@@ -44,7 +44,9 @@ type EliaAgregateDataElements = (
     eliaProductionElementsO: Option[EliaProductionDataElements])
 type EliaAgregateData = Map[DateTime, EliaAgregateDataElements]
 
-type EliaProductionDataElement = (generatedPower: Double)
+type EliaProductionDataElementPower = (generatedPower: Double)
+type EliaProductionDataElement = Map[DateTime, EliaProductionDataElementPower]
+
 type EliaProductionDataElements = (
     eliaProductionBiomass: Double,
     eliaProductionEnergyStorage: Double,
@@ -57,7 +59,9 @@ type EliaProductionDataElements = (
     eliaProductionHydroRunOfRiverAndPoundage: Double,
     eliaProductionOther: Double,
     eliaProductionWaste: Double,
-    eliaProductionSolar: Double)
+    eliaProductionSolar: Double,
+    eliaProductionAllRenewables: Double,
+    eliaProductionAllRenewablesAndNuclear: Double)
 type EliaProductionData = Map[DateTime, EliaProductionDataElements]
 
 val inputDateFmt: DateTimeFormatter = DateTimeFormat.forPattern("yyyyMMdd")
