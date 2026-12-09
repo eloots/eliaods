@@ -1,0 +1,165 @@
+package org.eloots.eliaods
+
+import java.nio.file.{Files, Path, Paths, StandardCopyOption}
+
+import scala.util.Try
+
+import dev.dirs.ProjectDirectories
+import org.joda.time.{DateTime, DateTimeZone, Duration, LocalDate}
+
+/** File cache with the merged Elia data of complete days: one JSON file per region and day.
+  *
+  * Only days that ended at least a day ago (in Belgian time) and for which PV and wind samples are available for every
+  * quarter of an hour are cached. Elia publishes data with a delay of up to several hours (and lists today's samples
+  * without measurements), so today's and yesterday's data and days with missing samples are always retrieved from Elia.
+  * The cache is best effort: when it cannot be read or written, data is retrieved from Elia as if there were no cache.
+  *
+  * @param directory
+  *   the cache root directory, evaluated when the cache is first used
+  */
+final class EliaCache(directory: => Try[Path]):
+   import EliaCache.*
+
+   private lazy val root: Try[Path] = directory.map(_.resolve(FormatVersion))
+
+   def file(date: LocalDate, region: String): Try[Path] =
+      root.map(_.resolve(region.filter(_.isLetterOrDigit)).resolve(s"$date.json"))
+
+   /** The cached data for the given day. Data cached with production data also serves requests without it. */
+   def read(date: LocalDate, region: String, withProduction: Boolean): Option[EliaAgregateData] =
+      for {
+         path <- file(date, region).toOption
+         if Files.isRegularFile(path)
+         json <- Try(ujson.read(Files.readString(path))).toOption
+         data <- Try(decode(json)).toOption
+         if data.nonEmpty
+         cachedWithProduction <- Try(json("withProduction").bool).toOption
+         if !withProduction || cachedWithProduction
+      } yield
+         if withProduction then data
+         else data.map((ts, sample) => ts -> ((sample.eliaPVDataElement, sample.eliaWindDataElement, None)))
+
+   /** Stores the data of a complete day. The file is replaced atomically, so concurrent readers never see a partial
+     * file.
+     *
+     * @param withProduction
+     *   production data was retrieved; samples without production data are gaps in Elia's production data
+     */
+   def write(date: LocalDate, region: String, data: EliaAgregateData, withProduction: Boolean): Try[Unit] =
+      for {
+         path <- file(date, region)
+         _ <- Try {
+            Files.createDirectories(path.getParent)
+            val tmp = Files.createTempFile(path.getParent, s"$date-", ".tmp")
+            try
+               Files.writeString(tmp, ujson.write(encode(data, withProduction), indent = 1))
+               Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+            finally Files.deleteIfExists(tmp)
+         }
+      } yield ()
+
+object EliaCache:
+
+   /** Bumped when the file format changes, so that files in an older format are ignored */
+   val FormatVersion = "v2"
+
+   val BelgianTimeZone: DateTimeZone = DateTimeZone.forID("Europe/Brussels")
+
+   /** The platform's canonical cache directory:
+     *   - Linux: `$XDG_CACHE_HOME/eliaods` or `~/.cache/eliaods`
+     *   - macOS: `~/Library/Caches/org.eloots.eliaods`
+     *   - Windows: `%LOCALAPPDATA%\eloots\eliaods\cache`
+     */
+   def platformDirectory: Try[Path] =
+      Try(ProjectDirectories.from("org", "eloots", "eliaods").cacheDir)
+         .filter(dir => dir != null && dir.nonEmpty)
+         .map(dir => Paths.get(dir))
+
+   /** The cache in the platform's canonical cache directory */
+   lazy val default: EliaCache = EliaCache(platformDirectory)
+
+   /** Number of quarter hours in the given day: 96, or 92/100 when daylight saving time starts/ends */
+   def expectedSamples(date: LocalDate): Int =
+      val start = date.toDateTimeAtStartOfDay(BelgianTimeZone)
+      val end = date.plusDays(1).toDateTimeAtStartOfDay(BelgianTimeZone)
+      (Duration(start, end).getStandardMinutes / 15).toInt
+
+   /** The day ended at least a day ago and has a sample for every quarter hour, so its data will not change anymore */
+   def isComplete(date: LocalDate, data: EliaAgregateData, today: LocalDate = LocalDate.now(BelgianTimeZone)): Boolean =
+      date.isBefore(today.minusDays(1)) && data.size == expectedSamples(date)
+
+   // Only measured values are stored; load factors are derived from them when reading.
+   private[eliaods] def encode(data: EliaAgregateData, withProduction: Boolean): ujson.Value =
+      ujson.Obj(
+        "withProduction" -> withProduction,
+        "samples" -> ujson.Arr.from(data.keySet.toVector.sorted.map { ts =>
+           val sample = data(ts)
+           val pv = sample.eliaPVDataElement
+           val wind = sample.eliaWindDataElement
+           val obj = ujson.Obj(
+             "datetime" -> IsoNoMillis.print(ts),
+             "pv" -> ujson.Obj(
+               "measured" -> pv.PVMeasured,
+               "mostRecentForecast" -> pv.PVMostRecentForecast,
+               "monitoredCapacity" -> pv.PVMonitoredCapacity),
+             "wind" -> ujson.Obj(
+               "measured" -> wind.windMeasured,
+               "mostRecentForecast" -> wind.windMostRecentForecast,
+               "monitoredCapacity" -> wind.windMonitoredCapacity))
+           sample.eliaProductionElementsO.foreach { p =>
+              obj("production") = ujson.Obj(
+                "biomass" -> p.eliaProductionBiomass,
+                "energyStorage" -> p.eliaProductionEnergyStorage,
+                "nuclear" -> p.eliaProductionNuclear,
+                "windOffshore" -> p.eliaProductionWindOffshore,
+                "windOnshore" -> p.eliaProductionWindOnshore,
+                "fossilGas" -> p.eliaProductionFossilGas,
+                "fossilOil" -> p.eliaProductionFossilOil,
+                "hydroPumpedStorage" -> p.eliaProductionHydroPumpedStorage,
+                "hydroRunOfRiverAndPoundage" -> p.eliaProductionHydroRunOfRiverAndPoundage,
+                "other" -> p.eliaProductionOther,
+                "waste" -> p.eliaProductionWaste,
+                "solar" -> p.eliaProductionSolar,
+                "allRenewables" -> p.eliaProductionAllRenewables,
+                "allRenewablesAndNuclear" -> p.eliaProductionAllRenewablesAndNuclear)
+           }
+           obj
+        }))
+
+   private[eliaods] def decode(json: ujson.Value): EliaAgregateData =
+      json("samples").arr.map { sample =>
+         val pv = sample("pv")
+         val wind = sample("wind")
+         val pvMeasured = pv("measured").num
+         val pvCapacity = pv("monitoredCapacity").num
+         val windMeasured = wind("measured").num
+         val windCapacity = wind("monitoredCapacity").num
+         val production: Option[EliaProductionDataElements] = sample.obj.get("production").map { p =>
+            (
+              eliaProductionBiomass = p("biomass").num,
+              eliaProductionEnergyStorage = p("energyStorage").num,
+              eliaProductionNuclear = p("nuclear").num,
+              eliaProductionWindOffshore = p("windOffshore").num,
+              eliaProductionWindOnshore = p("windOnshore").num,
+              eliaProductionFossilGas = p("fossilGas").num,
+              eliaProductionFossilOil = p("fossilOil").num,
+              eliaProductionHydroPumpedStorage = p("hydroPumpedStorage").num,
+              eliaProductionHydroRunOfRiverAndPoundage = p("hydroRunOfRiverAndPoundage").num,
+              eliaProductionOther = p("other").num,
+              eliaProductionWaste = p("waste").num,
+              eliaProductionSolar = p("solar").num,
+              eliaProductionAllRenewables = p("allRenewables").num,
+              eliaProductionAllRenewablesAndNuclear = p("allRenewablesAndNuclear").num)
+         }
+         val pvElements: EliaPVDataElements = (
+           PVMeasured = pvMeasured,
+           PVMostRecentForecast = pv("mostRecentForecast").num,
+           PVMonitoredCapacity = pvCapacity,
+           PVLoadFactor = pvMeasured / pvCapacity)
+         val windElements: EliaWindDataElements = (
+           windMeasured = windMeasured,
+           windMostRecentForecast = wind("mostRecentForecast").num,
+           windMonitoredCapacity = windCapacity,
+           windLoadFactor = windMeasured / windCapacity)
+         DateTime.parse(sample("datetime").str) -> ((pvElements, windElements, production))
+      }.toMap

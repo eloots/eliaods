@@ -12,9 +12,9 @@ import ujson.Value
 import QueryParametersProduction._
 
 object QueriesProduction:
-   // Assumption: Data elements for the specified fuel type may not be available for the given start date.
-   // In that case, the missing data for that fuel type are set to 0.0d and the data time for the overall
-   // reported data is taken from the Biomass fuel type data elements
+   // Assumption: Data elements for a fuel type may not be available for (some of) the samples of the given start
+   // date. In that case, the missing data for that fuel type are set to 0.0d. The sample times of the overall
+   // reported data are those for which data is available for at least one fuel type.
    def getData(
        startDate: DateTime,
        orderBy: String,
@@ -148,9 +148,22 @@ object QueriesProduction:
          eliaProductionSolar <- eliaProductionSolarT
          data: EliaProductionData =
             (for {
-               dt <- eliaProductionBiomass.keys.toVector.sorted
+               dt <- Vector(
+                 eliaProductionBiomass,
+                 eliaProductionEnergyStorage,
+                 eliaProductionNuclear,
+                 eliaProductionWindOffshore,
+                 eliaProductionWindOnshore,
+                 eliaProductionFossilGas,
+                 eliaProductionFossilOil,
+                 eliaProductionHydroPumpedStorage,
+                 eliaProductionHydroRunOfRiverAndPoundage,
+                 eliaProductionOther,
+                 eliaProductionWaste,
+                 eliaProductionSolar).flatMap(_.keySet).distinct.sorted
             } yield dt -> {
-               val eliaProductionBiomassElement = eliaProductionBiomass(dt).generatedPower
+               val eliaProductionBiomassElement =
+                  productionElementGeneratedPowerWithDefaultZero(eliaProductionBiomass, dt)
                val eliaProductionEnergyStorageElement =
                   productionElementGeneratedPowerWithDefaultZero(eliaProductionEnergyStorage, dt)
                val eliaProductionNuclearElement =

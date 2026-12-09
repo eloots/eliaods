@@ -66,6 +66,9 @@ object QueriesAgregate:
                  f"""${productionData.eliaProductionFossilOil}%.3f;${productionData.eliaProductionHydroPumpedStorage}%.3f;${productionData.eliaProductionHydroRunOfRiverAndPoundage}%.3f;""" +
                  f"""${productionData.eliaProductionOther}%.3f;${productionData.eliaProductionWaste}%.3f;${productionData.eliaProductionSolar}%.3f;""" +
                  f"""${productionData.eliaProductionAllRenewables}%.3f;${productionData.eliaProductionAllRenewablesAndNuclear}%.3f"""
+              case None if addProductionData =>
+                 // No production data for this sample: pgfplots skips "nan" values (e.g. with unbounded coords=jump)
+                 ";" + Vector.fill(ProductionColumns)("nan").mkString(";")
               case None =>
                  ""
          )
@@ -73,6 +76,8 @@ object QueriesAgregate:
 
       if noHeader then results
       else ("DateTime;DateTime UTC;" + agregateFullHeader(addProductionData)) +: results
+
+   private val ProductionColumns = QueriesProduction.productionHeader.split(";").length
 
    val agregateHeader =
       """PVW Agregate Measured;PVW Agregate Most Recent Forecast;PVW Agregate Monitored Capacity;PVW Agregate Load Factor"""

@@ -23,7 +23,32 @@ object EliaData:
      */
    final class InconsistentDataException(message: String) extends RuntimeException(message)
 
-   def fetch(startDate: DateTime, region: String, addProductionData: Boolean): Try[EliaAgregateData] =
+   /** The data for the day of `startDate`: from the cache if that day was retrieved before, otherwise from Elia.
+     *
+     * @param refreshCache
+     *   ignore cached data: always retrieve the data from Elia (and update the cache)
+     * @param cache
+     *   where complete days are cached
+     */
+   def fetch(
+       startDate: DateTime,
+       region: String,
+       addProductionData: Boolean,
+       refreshCache: Boolean = false,
+       cache: EliaCache = EliaCache.default): Try[EliaAgregateData] =
+      val date = startDate.toLocalDate
+      val cached = if refreshCache then None else cache.read(date, region, addProductionData)
+      cached match
+         case Some(data) => Success(data)
+         case None       =>
+            val fetched = fetchFromElia(startDate, region, addProductionData)
+            fetched.foreach { data =>
+               // Best effort: a failure to write the cache must not fail the request
+               if EliaCache.isComplete(date, data) then cache.write(date, region, data, addProductionData): Unit
+            }
+            fetched
+
+   def fetchFromElia(startDate: DateTime, region: String, addProductionData: Boolean): Try[EliaAgregateData] =
       val pvData = QueriesPV.getData(
         startDate = startDate,
         region = region,
@@ -61,6 +86,9 @@ object EliaData:
          merged <- mergeData(pvData, windData, productionData)
       } yield merged
 
+   /** PV and wind data must be available for the same sample times. Production data may be missing for some of these
+     * (Elia's production data sometimes has gaps): those samples are reported without production data.
+     */
    def checkConsistency(
        pvDataT: Try[EliaPVData],
        windDataT: Try[EliaWindData],
@@ -73,7 +101,7 @@ object EliaData:
             case None                  => Success(None)
          pvKeySet = pvData.keySet
          _ <- productionKeySetO match
-            case Some(productionKeySet) if pvKeySet != windData.keySet || pvKeySet != productionKeySet =>
+            case Some(productionKeySet) if pvKeySet != windData.keySet || !productionKeySet.exists(pvKeySet.contains) =>
                Failure(InconsistentDataException("No PV/Wind energy and production data found for the specified date"))
             case None if pvKeySet != windData.keySet =>
                Failure(InconsistentDataException("No PV/Wind energy data found for the specified date"))
@@ -97,8 +125,8 @@ object EliaData:
                      sampleDateTime <- sampleDateTimes
                      pvSample = pvData(sampleDateTime)
                      windSample = windData(sampleDateTime)
-                     productionSample = productionData(sampleDateTime)
-                  } yield sampleDateTime -> ((pvSample, windSample, Some(productionSample)))
+                     productionSampleO = productionData.get(sampleDateTime)
+                  } yield sampleDateTime -> ((pvSample, windSample, productionSampleO))
             } yield mergedData.toMap
          case None =>
             for {

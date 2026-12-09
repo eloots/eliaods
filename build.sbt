@@ -39,6 +39,7 @@ lazy val root = project
        "org.scala-lang" %% "toolkit" % "0.7.0",
        "com.github.nscala-time" %% "nscala-time" % "3.0.0",
        "org.scala-lang.modules" %% "scala-xml" % "2.4.0",
+       "dev.dirs" % "directories" % "26",
        "org.scalameta" %% "munit" % "1.3.4" % Test))
 
 // Web application: renders the Elia data as interactive Apache ECharts charts.

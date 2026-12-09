@@ -28,19 +28,21 @@ class ChartsController @Inject() (cc: ControllerComponents, eliaEc: EliaExecutio
      *   the day, formatted as yyyy-MM-dd
      * @param production
      *   also retrieve the production per fuel type (12 extra requests to Elia)
+     * @param refresh
+     *   ignore cached data: retrieve the data from Elia again (and update the cache)
      */
-   def day(date: String, production: Boolean): Action[AnyContent] = Action.async {
+   def day(date: String, production: Boolean, refresh: Boolean): Action[AnyContent] = Action.async {
       Try(LocalDate.parse(date)) match
          case Failure(_) =>
             Future.successful(BadRequest(Json.obj("error" -> s"Invalid date '$date', expected yyyy-MM-dd")))
          case Success(localDate) =>
             Future {
                // PV data is reported for the whole of Belgium so that it can be combined with the (national) wind data
-               Try(EliaData.fetch(localDate.toDateTimeAtStartOfDay, "Belgium", production)).flatten match
+               Try(EliaData.fetch(localDate.toDateTimeAtStartOfDay, "Belgium", production, refresh)).flatten match
                   case Success(data) if data.isEmpty =>
                      NotFound(Json.obj("error" -> s"No data available (yet) for $date"))
                   case Success(data) =>
-                     Ok(DayJson(localDate, data))
+                     Ok(DayJson(localDate, data, production))
                   case Failure(e: EliaData.InconsistentDataException) =>
                      NotFound(Json.obj("error" -> e.getMessage))
                   case Failure(e) =>
@@ -49,10 +51,12 @@ class ChartsController @Inject() (cc: ControllerComponents, eliaEc: EliaExecutio
             }(using eliaEc)
    }
 
-/** Column oriented JSON: one array of timestamps and one array of values per series, all of equal length. */
+/** Column oriented JSON: one array of timestamps and one array of values per series, all of equal length. Values that
+  * are not available (e.g. gaps in Elia's production data) are null.
+  */
 object DayJson:
 
-   def apply(date: LocalDate, data: EliaAgregateData): JsValue =
+   def apply(date: LocalDate, data: EliaAgregateData, withProduction: Boolean): JsValue =
       val timestamps = data.keySet.toVector.sorted
       val samples = timestamps.map(data)
 
@@ -72,9 +76,9 @@ object DayJson:
         "loadFactor" -> column(_.eliaWindDataElement.windLoadFactor))
 
       val production: JsValue =
-         if samples.forall(_.eliaProductionElementsO.isDefined) && samples.nonEmpty then
+         if withProduction then
             def prod(value: EliaProductionDataElements => Double): JsArray =
-               column(sample => value(sample.eliaProductionElementsO.get))
+               JsArray(samples.map(_.eliaProductionElementsO.fold(JsNull)(p => number(value(p)))))
             Json.obj(
               "biomass" -> prod(_.eliaProductionBiomass),
               "energyStorage" -> prod(_.eliaProductionEnergyStorage),

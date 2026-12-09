@@ -85,12 +85,15 @@ final case class Options(
     noHeader: Boolean = false,
     @Name("-ap")
     @ValueDescription("Report overall production by source")
-    addProductionData: Boolean = false)
+    addProductionData: Boolean = false,
+    @Name("-rc")
+    @ValueDescription("Ignore cached data: retrieve it from Elia and update the cache")
+    refreshCache: Boolean = false)
 
 object Main extends Command[Options]:
 
    def run(options: Options, args: RemainingArgs): Unit =
-      EliaData.fetch(options.startDate, options.region, options.addProductionData) match {
+      EliaData.fetch(options.startDate, options.region, options.addProductionData, options.refreshCache) match {
          case Success(value) =>
             println(s"""${QueriesAgregate
                   .formatResultsAgregate(value, options.noHeader, options.addProductionData)

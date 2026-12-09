@@ -1,0 +1,154 @@
+import java.nio.file.{Files, Path}
+
+import scala.util.Success
+
+import org.eloots.eliaods.*
+import org.joda.time.{DateTime, LocalDate}
+
+class EliaCacheSuite extends munit.FunSuite:
+
+   private val tempDir = FunFixture[Path](
+     setup = _ => Files.createTempDirectory("eliaods-cache-test"),
+     teardown = dir => Files.walk(dir).sorted(java.util.Comparator.reverseOrder()).forEach(Files.delete(_)))
+
+   private val day = LocalDate.parse("2026-10-25") // daylight saving time ends: 100 quarter hours
+
+   private def sampleData(date: LocalDate, withProduction: Boolean): EliaAgregateData =
+      val start = date.toDateTimeAtStartOfDay(EliaCache.BelgianTimeZone)
+      (0 until EliaCache.expectedSamples(date)).map { i =>
+         // Parsed back from its ISO representation, like the timestamps in Elia's responses
+         val ts = DateTime.parse(IsoNoMillis.print(start.plusMinutes(15 * i).withZone(EliaCache.BelgianTimeZone)))
+         val pv: EliaPVDataElements = (
+           PVMeasured = i.toDouble,
+           PVMostRecentForecast = i + 0.5,
+           PVMonitoredCapacity = 1000.0,
+           PVLoadFactor = i / 1000.0)
+         val wind: EliaWindDataElements =
+            (
+              windMeasured = 0.0,
+              windMostRecentForecast = 1.25,
+              windMonitoredCapacity = 0.0,
+              windLoadFactor = Double.NaN)
+         val production: Option[EliaProductionDataElements] =
+            if withProduction then
+               Some(
+                 (
+                   eliaProductionBiomass = 1.0,
+                   eliaProductionEnergyStorage = -2.0,
+                   eliaProductionNuclear = 3.0,
+                   eliaProductionWindOffshore = 4.0,
+                   eliaProductionWindOnshore = 5.0,
+                   eliaProductionFossilGas = 6.0,
+                   eliaProductionFossilOil = 7.0,
+                   eliaProductionHydroPumpedStorage = 8.0,
+                   eliaProductionHydroRunOfRiverAndPoundage = 9.0,
+                   eliaProductionOther = 10.0,
+                   eliaProductionWaste = 11.0,
+                   eliaProductionSolar = 12.0,
+                   eliaProductionAllRenewables = 13.0,
+                   eliaProductionAllRenewablesAndNuclear = 14.0))
+            else None
+         ts -> ((pv, wind, production))
+      }.toMap
+
+   /** NaN != NaN, so compare the printed representation */
+   private def assertSameData(obtained: Option[EliaAgregateData], expected: EliaAgregateData)(using munit.Location) =
+      assertEquals(
+        obtained.map(_.toVector.sortBy(_._1).map(_.toString)),
+        Some(expected.toVector.sortBy(_._1).map(_.toString)))
+
+   test("expected samples per day account for daylight saving time") {
+      assertEquals(EliaCache.expectedSamples(LocalDate.parse("2026-03-29")), 92)
+      assertEquals(EliaCache.expectedSamples(LocalDate.parse("2026-10-25")), 100)
+      assertEquals(EliaCache.expectedSamples(LocalDate.parse("2026-12-08")), 96)
+   }
+
+   test("only days that ended at least a day ago and have all samples are complete") {
+      val data = sampleData(day, withProduction = false)
+      assert(EliaCache.isComplete(day, data, today = day.plusDays(2)))
+      assert(!EliaCache.isComplete(day, data, today = day), "today is never complete")
+      assert(!EliaCache.isComplete(day, data, today = day.plusDays(1)), "yesterday may still be completed by Elia")
+      assert(!EliaCache.isComplete(day, data.tail, today = day.plusDays(2)), "a missing sample")
+      assert(!EliaCache.isComplete(day, Map.empty, today = day.plusDays(2)))
+   }
+
+   tempDir.test("data with production round-trips and also serves requests without production") { dir =>
+      val cache = EliaCache(Success(dir))
+      val data = sampleData(day, withProduction = true)
+      assertEquals(cache.write(day, "Belgium", data, withProduction = true), Success(()))
+
+      assertSameData(cache.read(day, "Belgium", withProduction = true), data)
+      assertSameData(
+        cache.read(day, "Belgium", withProduction = false),
+        data.map((ts, s) => ts -> ((s.eliaPVDataElement, s.eliaWindDataElement, None))))
+      assertEquals(cache.read(day.plusDays(1), "Belgium", withProduction = false), None)
+      assertEquals(cache.read(day, "Flanders", withProduction = false), None)
+   }
+
+   tempDir.test("data without production does not serve requests with production") { dir =>
+      val cache = EliaCache(Success(dir))
+      val data = sampleData(day, withProduction = false)
+      assertEquals(cache.write(day, "Belgium", data, withProduction = false), Success(()))
+
+      assertSameData(cache.read(day, "Belgium", withProduction = false), data)
+      assertEquals(cache.read(day, "Belgium", withProduction = true), None)
+   }
+
+   tempDir.test("an unreadable cache file is a cache miss") { dir =>
+      val cache = EliaCache(Success(dir))
+      val file = cache.file(day, "Belgium").get
+      Files.createDirectories(file.getParent)
+      Files.writeString(file, """{"samples": [{"datetime": "not a date"}]}""")
+      assertEquals(cache.read(day, "Belgium", withProduction = false), None)
+   }
+
+   test("a cache without directory is always a miss") {
+      val cache = EliaCache(scala.util.Failure(RuntimeException("no home directory")))
+      assertEquals(cache.read(day, "Belgium", withProduction = false), None)
+      assert(cache.write(day, "Belgium", sampleData(day, withProduction = false), withProduction = false).isFailure)
+   }
+
+   /** Production data without samples at the given indices, as for a gap in Elia's production data */
+   private def withProductionGaps(data: EliaAgregateData, gaps: Set[Int]): EliaAgregateData =
+      data.toVector
+         .sortBy(_._1)
+         .zipWithIndex
+         .map { case ((ts, s), i) =>
+            ts -> (if gaps(i) then (s.eliaPVDataElement, s.eliaWindDataElement, None) else s)
+         }
+         .toMap
+
+   tempDir.test("data with gaps in the production data round-trips and serves requests with production") { dir =>
+      val cache = EliaCache(Success(dir))
+      val data = withProductionGaps(sampleData(day, withProduction = true), Set(40, 41))
+      assertEquals(cache.write(day, "Belgium", data, withProduction = true), Success(()))
+
+      assertSameData(cache.read(day, "Belgium", withProduction = true), data)
+   }
+
+   test("samples without production data are kept and reported as nan") {
+      val all = sampleData(day, withProduction = true)
+      val pv: EliaPVData = all.map((ts, s) => ts -> s.eliaPVDataElement)
+      val wind: EliaWindData = all.map((ts, s) => ts -> s.eliaWindDataElement)
+      val sortedTimes = all.keySet.toVector.sorted
+      val production: EliaProductionData =
+         all.collect { case (ts, s) if ts != sortedTimes(40) => ts -> s.eliaProductionElementsO.get }
+
+      assertEquals(EliaData.checkConsistency(Success(pv), Success(wind), Some(Success(production))), Success(()))
+      val merged = EliaData.mergeData(Success(pv), Success(wind), Some(Success(production))).get
+      assertEquals(merged.size, all.size)
+      assertEquals(merged(sortedTimes(40)).eliaProductionElementsO, None)
+
+      val csv = QueriesAgregate.formatResultsAgregate(merged, noHeader = false, addProductionData = true)
+      val columns = csv.head.split(";").length
+      assert(csv.forall(_.split(";").length == columns), "every row has all columns")
+      assert(csv(41).endsWith(Vector.fill(14)("nan").mkString(";", ";", "")), csv(41))
+      assert(!csv(40).contains("nan"), csv(40))
+   }
+
+   test("production data without any sample of the day is an error") {
+      val all = sampleData(day, withProduction = false)
+      val pv: EliaPVData = all.map((ts, s) => ts -> s.eliaPVDataElement)
+      val wind: EliaWindData = all.map((ts, s) => ts -> s.eliaWindDataElement)
+      assert(EliaData.checkConsistency(Success(pv), Success(wind), Some(Success(Map.empty))).isFailure)
+   }
