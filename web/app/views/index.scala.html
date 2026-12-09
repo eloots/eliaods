@@ -1,0 +1,72 @@
+@()
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Belgian electricity generation — Elia open data</title>
+  <link rel="stylesheet" href="@routes.Assets.versioned("stylesheets/charts.css")">
+  <script src="@routes.Assets.versioned("lib/echarts/dist/echarts.min.js")" defer></script>
+  <script src="@routes.Assets.versioned("javascripts/charts.js")" defer></script>
+</head>
+<body>
+  <main class="viz-root">
+    <header class="page-header">
+      <div>
+        <h1>Belgian electricity generation</h1>
+        <p class="subtitle">Photovoltaic, wind and production per fuel type from the Elia open data platform, per 15 minutes.</p>
+      </div>
+      <form id="controls" class="controls">
+        <button type="button" id="prev-day" class="button" aria-label="Previous day">‹</button>
+        <label class="field">
+          <span>Day</span>
+          <input type="date" id="date" name="date" required>
+        </label>
+        <button type="button" id="next-day" class="button" aria-label="Next day">›</button>
+        <label class="checkbox">
+          <input type="checkbox" id="production" name="production" checked>
+          <span>Production by fuel type</span>
+        </label>
+        <button type="submit" class="button primary">Show</button>
+      </form>
+    </header>
+
+    <p id="status" class="status" role="status" aria-live="polite"></p>
+
+    <section id="tiles" class="tiles" aria-label="Daily totals"></section>
+
+    <section class="grid">
+      <figure class="card">
+        <figcaption><h2>Photovoltaic</h2><p>Measured vs most recent forecast, MW</p></figcaption>
+        <div id="chart-pv" class="chart"></div>
+      </figure>
+      <figure class="card">
+        <figcaption><h2>Wind (onshore + offshore)</h2><p>Measured vs most recent forecast, MW</p></figcaption>
+        <div id="chart-wind" class="chart"></div>
+      </figure>
+      <figure class="card">
+        <figcaption><h2>Photovoltaic + wind</h2><p>Measured vs most recent forecast, MW</p></figcaption>
+        <div id="chart-agregate" class="chart"></div>
+      </figure>
+      <figure class="card">
+        <figcaption><h2>Load factor</h2><p>Measured output as % of monitored capacity</p></figcaption>
+        <div id="chart-loadfactor" class="chart"></div>
+      </figure>
+      <figure id="card-production" class="card wide" hidden>
+        <figcaption><h2>Production mix</h2><p>Generated power by fuel type, stacked, MW. Storage is negative while charging.</p></figcaption>
+        <div id="chart-production" class="chart tall"></div>
+      </figure>
+    </section>
+
+    <details class="card table-card">
+      <summary>Data table</summary>
+      <div class="table-scroll"><table id="data-table"></table></div>
+    </details>
+
+    <footer class="footer">
+      Source: <a href="https://opendata.elia.be">Elia Open Data</a> — datasets ods032/ods209/ods210 (PV), ods031/ods086 (wind), ods201 (production).
+    </footer>
+  </main>
+</body>
+</html>

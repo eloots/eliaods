@@ -32,10 +32,12 @@ object QueriesPV:
 
       val dataSet = QueriesPV.selectDataset(startDate)
       val startDateTime = formattedPeriodDate(startDate)
+      val endDateTime = formattedPeriodDate(startDate.plusDays(1))
 
       val queryParams = QueryParametersPV.queryParams(
         dataSet = dataSet,
         startDateTime = startDateTime,
+        endDateTime = endDateTime,
         orderBy = orderBy,
         timezone = timezone,
         region = region,

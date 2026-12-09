@@ -40,3 +40,18 @@ lazy val root = project
        "com.github.nscala-time" %% "nscala-time" % "3.0.0",
        "org.scala-lang.modules" %% "scala-xml" % "2.4.0",
        "org.scalameta" %% "munit" % "1.3.4" % Test))
+
+// Web application: renders the Elia data as interactive Apache ECharts charts.
+// Run with `sbt web/run` and browse to http://localhost:9000
+lazy val web = project
+   .in(file("web"))
+   .enablePlugins(PlayScala)
+   .dependsOn(root)
+   .settings(
+     name := "eliaods-web",
+     version := "0.1.0-SNAPSHOT",
+     scalaVersion := scala3Version,
+     libraryDependencies ++= Seq(
+       guice,
+       // Served from /assets/lib/echarts/... (same origin, so Play's default Content-Security-Policy allows it)
+       "org.webjars.npm" % "echarts" % "6.1.0"))

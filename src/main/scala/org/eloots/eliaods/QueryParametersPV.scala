@@ -34,6 +34,7 @@ object QueryParametersPV:
    def queryParams(
        dataSet: EliaPVPDatasetCodes,
        startDateTime: String,
+       endDateTime: String,
        orderBy: String,
        timezone: String,
        region: String,
@@ -52,9 +53,10 @@ object QueryParametersPV:
            "include_app_metas" -> include_app_metas)
       dataSet match {
          case ODS032 =>
-            genericQueryParams("where") = s"""region="${regionNameMapping(region)}" AND datetime>="$startDateTime" """
+            genericQueryParams("where") =
+               s"""region="${regionNameMapping(region)}" AND datetime>="$startDateTime" AND datetime<"$endDateTime" """
          case ODS209 | ODS210 =>
             genericQueryParams("where") =
-               s"""region="$region" AND gridconnectiontype = "Total" AND datetime>="$startDateTime" """
+               s"""region="$region" AND gridconnectiontype = "Total" AND datetime>="$startDateTime" AND datetime<"$endDateTime" """
       }
       genericQueryParams.toMap

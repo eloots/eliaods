@@ -1,0 +1,105 @@
+package controllers
+
+import javax.inject.{Inject, Singleton}
+
+import scala.concurrent.Future
+import scala.util.{Failure, Success, Try}
+
+import org.joda.time.LocalDate
+import play.api.Logging
+import play.api.libs.json.*
+import play.api.mvc.*
+
+import org.eloots.eliaods.*
+import services.EliaExecutionContext
+
+@Singleton
+class ChartsController @Inject() (cc: ControllerComponents, eliaEc: EliaExecutionContext)
+    extends AbstractController(cc)
+    with Logging:
+
+   def index: Action[AnyContent] = Action { implicit request =>
+      Ok(views.html.index())
+   }
+
+   /** Merged PV, wind and optionally production data for one day.
+     *
+     * @param date
+     *   the day, formatted as yyyy-MM-dd
+     * @param production
+     *   also retrieve the production per fuel type (12 extra requests to Elia)
+     */
+   def day(date: String, production: Boolean): Action[AnyContent] = Action.async {
+      Try(LocalDate.parse(date)) match
+         case Failure(_) =>
+            Future.successful(BadRequest(Json.obj("error" -> s"Invalid date '$date', expected yyyy-MM-dd")))
+         case Success(localDate) =>
+            Future {
+               // PV data is reported for the whole of Belgium so that it can be combined with the (national) wind data
+               Try(EliaData.fetch(localDate.toDateTimeAtStartOfDay, "Belgium", production)).flatten match
+                  case Success(data) if data.isEmpty =>
+                     NotFound(Json.obj("error" -> s"No data available (yet) for $date"))
+                  case Success(data) =>
+                     Ok(DayJson(localDate, data))
+                  case Failure(e: EliaData.InconsistentDataException) =>
+                     NotFound(Json.obj("error" -> e.getMessage))
+                  case Failure(e) =>
+                     logger.error(s"Retrieving Elia data for $date failed", e)
+                     BadGateway(Json.obj("error" -> s"Retrieving data from Elia failed: ${e.getMessage}"))
+            }(using eliaEc)
+   }
+
+/** Column oriented JSON: one array of timestamps and one array of values per series, all of equal length. */
+object DayJson:
+
+   def apply(date: LocalDate, data: EliaAgregateData): JsValue =
+      val timestamps = data.keySet.toVector.sorted
+      val samples = timestamps.map(data)
+
+      def column(value: EliaAgregateDataElements => Double): JsArray =
+         JsArray(samples.map(sample => number(value(sample))))
+
+      val pv = Json.obj(
+        "measured" -> column(_.eliaPVDataElement.PVMeasured),
+        "forecast" -> column(_.eliaPVDataElement.PVMostRecentForecast),
+        "capacity" -> column(_.eliaPVDataElement.PVMonitoredCapacity),
+        "loadFactor" -> column(_.eliaPVDataElement.PVLoadFactor))
+
+      val wind = Json.obj(
+        "measured" -> column(_.eliaWindDataElement.windMeasured),
+        "forecast" -> column(_.eliaWindDataElement.windMostRecentForecast),
+        "capacity" -> column(_.eliaWindDataElement.windMonitoredCapacity),
+        "loadFactor" -> column(_.eliaWindDataElement.windLoadFactor))
+
+      val production: JsValue =
+         if samples.forall(_.eliaProductionElementsO.isDefined) && samples.nonEmpty then
+            def prod(value: EliaProductionDataElements => Double): JsArray =
+               column(sample => value(sample.eliaProductionElementsO.get))
+            Json.obj(
+              "biomass" -> prod(_.eliaProductionBiomass),
+              "energyStorage" -> prod(_.eliaProductionEnergyStorage),
+              "nuclear" -> prod(_.eliaProductionNuclear),
+              "windOffshore" -> prod(_.eliaProductionWindOffshore),
+              "windOnshore" -> prod(_.eliaProductionWindOnshore),
+              "fossilGas" -> prod(_.eliaProductionFossilGas),
+              "fossilOil" -> prod(_.eliaProductionFossilOil),
+              "hydroPumpedStorage" -> prod(_.eliaProductionHydroPumpedStorage),
+              "hydroRunOfRiver" -> prod(_.eliaProductionHydroRunOfRiverAndPoundage),
+              "other" -> prod(_.eliaProductionOther),
+              "waste" -> prod(_.eliaProductionWaste),
+              "solar" -> prod(_.eliaProductionSolar),
+              "allRenewables" -> prod(_.eliaProductionAllRenewables),
+              "allRenewablesAndNuclear" -> prod(_.eliaProductionAllRenewablesAndNuclear))
+         else JsNull
+
+      Json.obj(
+        "date" -> date.toString,
+        "timestamps" -> JsArray(timestamps.map(ts => JsString(IsoNoMillis.print(ts)))),
+        "pv" -> pv,
+        "wind" -> wind,
+        "production" -> production)
+
+   /** Load factors are NaN or infinite when the monitored capacity is 0: send those as null */
+   private def number(value: Double): JsValue =
+      if value.isNaN || value.isInfinite then JsNull
+      else JsNumber(BigDecimal(value).setScale(4, BigDecimal.RoundingMode.HALF_UP))

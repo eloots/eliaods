@@ -1,6 +1,6 @@
 package org.eloots.eliaods
 
-import scala.util.{Try, Success, Failure}
+import scala.util.{Success, Failure}
 import com.github.nscala_time.time.Imports.*
 import org.joda.time.format.DateTimeFormatter
 import org.joda.time.Instant
@@ -89,102 +89,15 @@ final case class Options(
 
 object Main extends Command[Options]:
 
-   def run(options: Options, args: RemainingArgs): Unit = {
-      val nSamples = 96
-      val region = options.region
-
-      val PVData = QueriesPV.getData(
-        startDate = options.startDate,
-        region = region,
-        orderBy = "datetime",
-        timezone = "Europe/Berlin",
-        offset = 0,
-        limit = nSamples,
-        includeLinks = "false",
-        include_app_metas = "false")
-
-      val windData = QueriesWind.getData(
-        startDate = options.startDate,
-        orderBy = "datetime",
-        groupBy = "datetime",
-        timezone = "Europe/Berlin",
-        offset = 0,
-        limit = nSamples,
-        includeLinks = "false",
-        include_app_metas = "false")
-
-      val productionData = if options.addProductionData then
-         Some(
-           QueriesProduction.getData(
-             startDate = options.startDate,
-             orderBy = "datetime",
-             timezone = "Europe/Berlin",
-             offset = 0,
-             limit = nSamples,
-             includeLinks = "false",
-             include_app_metas = "false"))
-      else None
-
-      exitOnInconsistenciesInData(PVData, windData, productionData)
-
-      val mergedData = mergeData(PVData, windData, productionData)
-
-      mergedData match {
+   def run(options: Options, args: RemainingArgs): Unit =
+      EliaData.fetch(options.startDate, options.region, options.addProductionData) match {
          case Success(value) =>
             println(s"""${QueriesAgregate
                   .formatResultsAgregate(value, options.noHeader, options.addProductionData)
                   .mkString("\n")}""")
+         case Failure(reason: EliaData.InconsistentDataException) =>
+            System.err.println(reason.getMessage())
+            System.exit(-1)
          case Failure(reason) =>
             println(reason.getMessage()); println(reason.getCause())
       }
-   }
-
-   def exitOnInconsistenciesInData(
-       pvData: Try[EliaPVData],
-       windData: Try[EliaWindData],
-       productionDataO: Option[Try[EliaProductionData]]): Unit =
-      val PVKeySet = pvData.get.keySet
-      val windKeySet = windData.get.keySet
-
-      productionDataO match
-         case Some(productionData) =>
-            val productionKeySet = productionData.get.keySet
-            if PVKeySet != windKeySet || PVKeySet != productionKeySet then
-               System.err.println(s"No PV/Wind energy and production data found for the specified date")
-               System.exit(-1)
-         case None =>
-            if PVKeySet != windKeySet then
-               System.err.println(s"No PV/Wind energy data found for the specified date")
-               System.exit(-1)
-
-   def mergeData(
-       pvDataT: Try[EliaPVData],
-       windDataT: Try[EliaWindData],
-       productionDataOT: Option[Try[EliaProductionData]]): Try[Map[DateTime, EliaAgregateDataElements]] =
-      productionDataOT match
-         case Some(productionDataT) =>
-            for {
-               pvData <- pvDataT
-               windData <- windDataT
-               productionData <- productionDataT
-               sampleDateTimes = pvData.keySet.toVector.sorted
-               mergedData =
-                  for {
-                     sampleDateTime <- sampleDateTimes
-                     pvSample = pvData(sampleDateTime)
-                     windSample = windData(sampleDateTime)
-                     productionSample = productionData(sampleDateTime)
-                  } yield sampleDateTime -> ((pvSample, windSample, Some(productionSample)))
-            } yield mergedData.toMap
-         case None =>
-            for {
-               pvData <- pvDataT
-               windData <- windDataT
-               sampleDateTimes = pvData.keySet.toVector.sorted
-               mergedData =
-                  for {
-                     sampleDateTime <- sampleDateTimes
-                     pvSample = pvData(sampleDateTime)
-                     windSample = windData(sampleDateTime)
-                  } yield sampleDateTime -> ((pvSample, windSample, None))
-            } yield mergedData.toMap

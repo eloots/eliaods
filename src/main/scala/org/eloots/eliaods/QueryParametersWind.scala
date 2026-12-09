@@ -13,6 +13,7 @@ object QueryParametersWind:
    def queryParams(
        dataSet: EliaWindDatasetCodes,
        startDateTime: String,
+       endDateTime: String,
        orderBy: String,
        groupBy: String,
        timezone: String,
@@ -23,7 +24,7 @@ object QueryParametersWind:
       val genericQueryParams: MMap[String, String | Int] =
          MMap(
            "select" -> "",
-           "where" -> s"""datetime>="$startDateTime" """,
+           "where" -> s"""datetime>="$startDateTime" AND datetime<"$endDateTime" """,
            "order_by" -> orderBy,
            "group_by" -> groupBy,
            "timezone" -> timezone,

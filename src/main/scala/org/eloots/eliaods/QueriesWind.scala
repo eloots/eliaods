@@ -22,11 +22,13 @@ object QueriesWind:
        include_app_metas: String): Try[EliaWindData] =
 
       val startDateTime = formattedPeriodDate(startDate)
+      val endDateTime = formattedPeriodDate(startDate.plusDays(1))
       val dataSet: EliaWindDatasetCodes = selectDataset(startDate)
 
       val queryParams = QueryParametersWind.queryParams(
         dataSet = dataSet,
         startDateTime = startDateTime,
+        endDateTime = endDateTime,
         orderBy = orderBy,
         groupBy = groupBy,
         timezone = timezone,
