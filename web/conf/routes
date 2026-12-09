@@ -2,7 +2,8 @@
 GET     /                   controllers.ChartsController.index()
 
 # One day of merged Elia data as JSON, e.g. /api/day?date=2026-12-08&production=true
-GET     /api/day            controllers.ChartsController.day(date: String, production: Boolean ?= false)
+# Complete days are cached; refresh=true retrieves the data from Elia again and updates the cache.
+GET     /api/day            controllers.ChartsController.day(date: String, production: Boolean ?= false, refresh: Boolean ?= false)
 
 # Static resources (stylesheets, scripts and the ECharts webjar)
 GET     /assets/*file       controllers.Assets.versioned(path = "/public", file: Asset)
