@@ -35,9 +35,9 @@ object QueryParametersWind:
       dataSet match {
          case ODS086 =>
             genericQueryParams("select") =
-               s"""datetime, sum(realtime) as windMeasured, sum(monitoredcapacity) as windMonitoredCapacity, sum(mostrecentforecast) as windMostRecentForecast"""
+               s"""datetime, sum(realtime) as windMeasured, count(realtime) as windMeasuredCount, sum(monitoredcapacity) as windMonitoredCapacity, sum(mostrecentforecast) as windMostRecentForecast"""
          case ODS031 =>
             genericQueryParams("select") =
-               s"""datetime, sum(measured) as windMeasured, sum(monitoredcapacity) as windMonitoredCapacity, sum(mostrecentforecast) as windMostRecentForecast"""
+               s"""datetime, sum(measured) as windMeasured, count(measured) as windMeasuredCount, sum(monitoredcapacity) as windMonitoredCapacity, sum(mostrecentforecast) as windMostRecentForecast"""
       }
       genericQueryParams.toMap

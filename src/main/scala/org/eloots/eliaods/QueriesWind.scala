@@ -47,7 +47,10 @@ object QueriesWind:
          dataWind: EliaWindData = (for {
             row <- responseWindJson("results").arr
             sampleDateTime = DateTime.parse(row("datetime").str)
-            windMeasured = realtimeValue(row("windMeasured"))
+            // The sum of the measurements of all wind farms is 0 when none of them was published (yet): count them
+            windMeasured =
+               if row.obj.get("windMeasuredCount").exists(_.num == 0) then Double.NaN
+               else measuredValue(row("windMeasured"))
             windMonitoredCapacity = row("windMonitoredCapacity").num
             windMostRecentForecast = row("windMostRecentForecast").num
          } yield sampleDateTime -> (

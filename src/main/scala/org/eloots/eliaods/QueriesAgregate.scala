@@ -51,11 +51,14 @@ object QueriesAgregate:
          f"""${date.toString(CsvOutputDateTimeFmt)};""" +
          f"""${IsoNoMillis.print(date)};""" +
          // Photovoltaic stats
-         f"""$pvMeasured;$pvMostRecentForecast;$pvMonitoredCapacity;$pvLoadFactor%.6f;""" +
+         s"""${plain(pvMeasured)};${plain(pvMostRecentForecast)};${plain(pvMonitoredCapacity)};${decimals6(
+              pvLoadFactor)};""" +
          // Wind stats
-         f"""$windMeasured%.3f;$windMostRecentForecast%.3f;$windMonitoredCapacity%.3f;$windLoadFactor%.6f;""" +
+         s"""${decimals3(windMeasured)};${decimals3(windMostRecentForecast)};${decimals3(
+              windMonitoredCapacity)};${decimals6(windLoadFactor)};""" +
          // Aggregate Photovoltaic/Wind stats
-         f"""$agregateMeasured%.3f;$agregateMostRecentForecast%.3f;$agregateMonitoredCapacity%.3f;$agregateLoadFactor%.6f""" +
+         s"""${decimals3(agregateMeasured)};${decimals3(agregateMostRecentForecast)};${decimals3(
+              agregateMonitoredCapacity)};${decimals6(agregateLoadFactor)}""" +
          // Maybe Production stats
          (
            productionDataO match
@@ -76,6 +79,12 @@ object QueriesAgregate:
 
       if noHeader then results
       else ("DateTime;DateTime UTC;" + agregateFullHeader(addProductionData)) +: results
+
+   // A value that is not available, e.g. a measurement that has not been published yet, is reported as "nan":
+   // pgfplots skips such values (e.g. with unbounded coords=jump)
+   private def plain(value: Double): String = if value.isNaN then "nan" else value.toString
+   private def decimals3(value: Double): String = if value.isNaN then "nan" else f"$value%.3f"
+   private def decimals6(value: Double): String = if value.isNaN then "nan" else f"$value%.6f"
 
    private val ProductionColumns = QueriesProduction.productionHeader.split(";").length
 

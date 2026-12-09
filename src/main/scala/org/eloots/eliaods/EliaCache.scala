@@ -84,11 +84,19 @@ object EliaCache:
       val end = date.plusDays(1).toDateTimeAtStartOfDay(BelgianTimeZone)
       (Duration(start, end).getStandardMinutes / 15).toInt
 
-   /** The day ended at least a day ago and has a sample for every quarter hour, so its data will not change anymore */
+   /** The day ended at least a day ago and has a sample with PV and wind measurements for every quarter hour, so its
+     * data will not change anymore
+     */
    def isComplete(date: LocalDate, data: EliaAgregateData, today: LocalDate = LocalDate.now(BelgianTimeZone)): Boolean =
-      date.isBefore(today.minusDays(1)) && data.size == expectedSamples(date)
+      date.isBefore(today.minusDays(1)) && data.size == expectedSamples(date) &&
+         data.values.forall(s => !s.eliaPVDataElement.PVMeasured.isNaN && !s.eliaWindDataElement.windMeasured.isNaN)
 
-   // Only measured values are stored; load factors are derived from them when reading.
+   // Only measured values are stored; load factors are derived from them when reading. A value that is not available
+   // (NaN, e.g. a measurement that was not published) is stored as null.
+   private def num(value: Double): ujson.Value =
+      if value.isNaN || value.isInfinite then ujson.Null else ujson.Num(value)
+   private def optNum(value: ujson.Value): Double = if value.isNull then Double.NaN else value.num
+
    private[eliaods] def encode(data: EliaAgregateData, withProduction: Boolean): ujson.Value =
       ujson.Obj(
         "withProduction" -> withProduction,
@@ -99,29 +107,29 @@ object EliaCache:
            val obj = ujson.Obj(
              "datetime" -> IsoNoMillis.print(ts),
              "pv" -> ujson.Obj(
-               "measured" -> pv.PVMeasured,
-               "mostRecentForecast" -> pv.PVMostRecentForecast,
-               "monitoredCapacity" -> pv.PVMonitoredCapacity),
+               "measured" -> num(pv.PVMeasured),
+               "mostRecentForecast" -> num(pv.PVMostRecentForecast),
+               "monitoredCapacity" -> num(pv.PVMonitoredCapacity)),
              "wind" -> ujson.Obj(
-               "measured" -> wind.windMeasured,
-               "mostRecentForecast" -> wind.windMostRecentForecast,
-               "monitoredCapacity" -> wind.windMonitoredCapacity))
+               "measured" -> num(wind.windMeasured),
+               "mostRecentForecast" -> num(wind.windMostRecentForecast),
+               "monitoredCapacity" -> num(wind.windMonitoredCapacity)))
            sample.eliaProductionElementsO.foreach { p =>
               obj("production") = ujson.Obj(
-                "biomass" -> p.eliaProductionBiomass,
-                "energyStorage" -> p.eliaProductionEnergyStorage,
-                "nuclear" -> p.eliaProductionNuclear,
-                "windOffshore" -> p.eliaProductionWindOffshore,
-                "windOnshore" -> p.eliaProductionWindOnshore,
-                "fossilGas" -> p.eliaProductionFossilGas,
-                "fossilOil" -> p.eliaProductionFossilOil,
-                "hydroPumpedStorage" -> p.eliaProductionHydroPumpedStorage,
-                "hydroRunOfRiverAndPoundage" -> p.eliaProductionHydroRunOfRiverAndPoundage,
-                "other" -> p.eliaProductionOther,
-                "waste" -> p.eliaProductionWaste,
-                "solar" -> p.eliaProductionSolar,
-                "allRenewables" -> p.eliaProductionAllRenewables,
-                "allRenewablesAndNuclear" -> p.eliaProductionAllRenewablesAndNuclear)
+                "biomass" -> num(p.eliaProductionBiomass),
+                "energyStorage" -> num(p.eliaProductionEnergyStorage),
+                "nuclear" -> num(p.eliaProductionNuclear),
+                "windOffshore" -> num(p.eliaProductionWindOffshore),
+                "windOnshore" -> num(p.eliaProductionWindOnshore),
+                "fossilGas" -> num(p.eliaProductionFossilGas),
+                "fossilOil" -> num(p.eliaProductionFossilOil),
+                "hydroPumpedStorage" -> num(p.eliaProductionHydroPumpedStorage),
+                "hydroRunOfRiverAndPoundage" -> num(p.eliaProductionHydroRunOfRiverAndPoundage),
+                "other" -> num(p.eliaProductionOther),
+                "waste" -> num(p.eliaProductionWaste),
+                "solar" -> num(p.eliaProductionSolar),
+                "allRenewables" -> num(p.eliaProductionAllRenewables),
+                "allRenewablesAndNuclear" -> num(p.eliaProductionAllRenewablesAndNuclear))
            }
            obj
         }))
@@ -130,35 +138,35 @@ object EliaCache:
       json("samples").arr.map { sample =>
          val pv = sample("pv")
          val wind = sample("wind")
-         val pvMeasured = pv("measured").num
-         val pvCapacity = pv("monitoredCapacity").num
-         val windMeasured = wind("measured").num
-         val windCapacity = wind("monitoredCapacity").num
+         val pvMeasured = optNum(pv("measured"))
+         val pvCapacity = optNum(pv("monitoredCapacity"))
+         val windMeasured = optNum(wind("measured"))
+         val windCapacity = optNum(wind("monitoredCapacity"))
          val production: Option[EliaProductionDataElements] = sample.obj.get("production").map { p =>
             (
-              eliaProductionBiomass = p("biomass").num,
-              eliaProductionEnergyStorage = p("energyStorage").num,
-              eliaProductionNuclear = p("nuclear").num,
-              eliaProductionWindOffshore = p("windOffshore").num,
-              eliaProductionWindOnshore = p("windOnshore").num,
-              eliaProductionFossilGas = p("fossilGas").num,
-              eliaProductionFossilOil = p("fossilOil").num,
-              eliaProductionHydroPumpedStorage = p("hydroPumpedStorage").num,
-              eliaProductionHydroRunOfRiverAndPoundage = p("hydroRunOfRiverAndPoundage").num,
-              eliaProductionOther = p("other").num,
-              eliaProductionWaste = p("waste").num,
-              eliaProductionSolar = p("solar").num,
-              eliaProductionAllRenewables = p("allRenewables").num,
-              eliaProductionAllRenewablesAndNuclear = p("allRenewablesAndNuclear").num)
+              eliaProductionBiomass = optNum(p("biomass")),
+              eliaProductionEnergyStorage = optNum(p("energyStorage")),
+              eliaProductionNuclear = optNum(p("nuclear")),
+              eliaProductionWindOffshore = optNum(p("windOffshore")),
+              eliaProductionWindOnshore = optNum(p("windOnshore")),
+              eliaProductionFossilGas = optNum(p("fossilGas")),
+              eliaProductionFossilOil = optNum(p("fossilOil")),
+              eliaProductionHydroPumpedStorage = optNum(p("hydroPumpedStorage")),
+              eliaProductionHydroRunOfRiverAndPoundage = optNum(p("hydroRunOfRiverAndPoundage")),
+              eliaProductionOther = optNum(p("other")),
+              eliaProductionWaste = optNum(p("waste")),
+              eliaProductionSolar = optNum(p("solar")),
+              eliaProductionAllRenewables = optNum(p("allRenewables")),
+              eliaProductionAllRenewablesAndNuclear = optNum(p("allRenewablesAndNuclear")))
          }
          val pvElements: EliaPVDataElements = (
            PVMeasured = pvMeasured,
-           PVMostRecentForecast = pv("mostRecentForecast").num,
+           PVMostRecentForecast = optNum(pv("mostRecentForecast")),
            PVMonitoredCapacity = pvCapacity,
            PVLoadFactor = pvMeasured / pvCapacity)
          val windElements: EliaWindDataElements = (
            windMeasured = windMeasured,
-           windMostRecentForecast = wind("mostRecentForecast").num,
+           windMostRecentForecast = optNum(wind("mostRecentForecast")),
            windMonitoredCapacity = windCapacity,
            windLoadFactor = windMeasured / windCapacity)
          DateTime.parse(sample("datetime").str) -> ((pvElements, windElements, production))

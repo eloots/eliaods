@@ -15,6 +15,12 @@ import QueryParametersPV._
 val outputDateTimeFmt: DateTimeFormatter =
    DateTimeFormat.forPattern("yyyy-MM-dd/HH:mm")
 
+/** A measurement that has not been published (yet), e.g. for the rest of today or for a day in the future, of which
+  * only forecasts are available
+  */
+def measuredValue(in: Value): Double =
+   if in.isNull then Double.NaN else in.num
+
 def realtimeValue(in: Value): Double =
    if in.isNull then 0 else in.num
 
@@ -61,7 +67,7 @@ object QueriesPV:
          dataPV: EliaPVData = (for {
             row <- responsePVJson("results").arr
             sampleDateTime = DateTime.parse(row("datetime").str)
-            measured = realtimeValue(row(measuredPVField))
+            measured = measuredValue(row(measuredPVField))
             monitoredCapacity = row("monitoredcapacity").num
             mostRecentForecast = row("mostrecentforecast").num
          } yield sampleDateTime -> (

@@ -24,11 +24,7 @@ class EliaCacheSuite extends munit.FunSuite:
            PVMonitoredCapacity = 1000.0,
            PVLoadFactor = i / 1000.0)
          val wind: EliaWindDataElements =
-            (
-              windMeasured = 0.0,
-              windMostRecentForecast = 1.25,
-              windMonitoredCapacity = 0.0,
-              windLoadFactor = Double.NaN)
+            (windMeasured = 0.0, windMostRecentForecast = 1.25, windMonitoredCapacity = 6000.0, windLoadFactor = 0.0)
          val production: Option[EliaProductionDataElements] =
             if withProduction then
                Some(
@@ -151,4 +147,46 @@ class EliaCacheSuite extends munit.FunSuite:
       val pv: EliaPVData = all.map((ts, s) => ts -> s.eliaPVDataElement)
       val wind: EliaWindData = all.map((ts, s) => ts -> s.eliaWindDataElement)
       assert(EliaData.checkConsistency(Success(pv), Success(wind), Some(Success(Map.empty))).isFailure)
+   }
+
+   /** Data of which the PV and wind measurements of the given samples were not published (NaN) */
+   private def withoutMeasurements(data: EliaAgregateData, missing: Set[Int]): EliaAgregateData =
+      data.toVector
+         .sortBy(_._1)
+         .zipWithIndex
+         .map { case ((ts, s), i) =>
+            if missing(i) then
+               val pv = s.eliaPVDataElement
+               val wind = s.eliaWindDataElement
+               ts -> ((
+                 (pv.PVMeasured * Double.NaN, pv.PVMostRecentForecast, pv.PVMonitoredCapacity, Double.NaN),
+                 (Double.NaN, wind.windMostRecentForecast, wind.windMonitoredCapacity, Double.NaN),
+                 s.eliaProductionElementsO))
+            else ts -> s
+         }
+         .toMap
+
+   test("a day with measurements that were not published is not complete") {
+      val data = withoutMeasurements(sampleData(day, withProduction = false), Set(99))
+      assert(!EliaCache.isComplete(day, data, today = day.plusDays(2)))
+   }
+
+   tempDir.test("measurements that were not published round-trip as NaN") { dir =>
+      val cache = EliaCache(Success(dir))
+      val data = withoutMeasurements(sampleData(day, withProduction = true), Set(0, 50))
+      assertEquals(cache.write(day, "Belgium", data, withProduction = true), Success(()))
+      assert(Files.readString(cache.file(day, "Belgium").get).contains("null"), "stored as JSON null")
+      assertSameData(cache.read(day, "Belgium", withProduction = true), data)
+   }
+
+   test("measurements that were not published are reported as nan") {
+      val data = withoutMeasurements(sampleData(day, withProduction = false), Set(1))
+      val csv = QueriesAgregate.formatResultsAgregate(data, noHeader = true, addProductionData = false)
+      val columns = csv.head.split(";")
+      val missing = csv(1).split(";")
+      assertEquals(missing.length, columns.length)
+      // PV measured, PV load factor, wind measured, wind load factor, PV + wind measured and load factor
+      assertEquals(Vector(2, 5, 6, 9, 10, 13).map(missing(_)), Vector.fill(6)("nan"))
+      assertEquals(missing(3), "1.5", "the forecast is still reported")
+      assert(!csv.head.contains("nan"), csv.head)
    }
