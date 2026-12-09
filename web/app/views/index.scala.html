@@ -1,4 +1,4 @@
-@()
+@(parallelism: Int, maxPeriodDays: Int, forecastDays: Int)
 
 <!DOCTYPE html>
 <html lang="en">
@@ -10,7 +10,7 @@
   <script src="@routes.Assets.versioned("lib/echarts/dist/echarts.min.js")" defer></script>
   <script src="@routes.Assets.versioned("javascripts/charts.js")" defer></script>
 </head>
-<body>
+<body data-parallelism="@parallelism" data-max-period-days="@maxPeriodDays" data-forecast-days="@forecastDays">
   <main class="viz-root">
     <header class="page-header">
       <div>
@@ -18,12 +18,16 @@
         <p class="subtitle">Photovoltaic, wind and production per fuel type from the Elia open data platform, per 15 minutes.</p>
       </div>
       <form id="controls" class="controls">
-        <button type="button" id="prev-day" class="button" aria-label="Previous day">‹</button>
+        <button type="button" id="prev-period" class="button" aria-label="Previous period">‹</button>
         <label class="field">
-          <span>Day</span>
+          <span>From</span>
           <input type="date" id="date" name="date" required>
         </label>
-        <button type="button" id="next-day" class="button" aria-label="Next day">›</button>
+        <label class="field">
+          <span>To (max. @maxPeriodDays days)</span>
+          <input type="date" id="end-date" name="end" required>
+        </label>
+        <button type="button" id="next-period" class="button" aria-label="Next period">›</button>
         <label class="checkbox">
           <input type="checkbox" id="production" name="production" checked>
           <span>Production by fuel type</span>
