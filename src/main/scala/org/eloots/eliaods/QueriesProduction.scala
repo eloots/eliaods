@@ -227,10 +227,12 @@ object QueriesProduction:
 
       val dataSet = selectDataset(startDate)
       val startDateTime = formattedPeriodDate(startDate)
+      val endDateTime = formattedPeriodDate(startDate.plusDays(1))
 
       val queryParams = QueryParametersProduction.queryParams(
         dataSet = dataSet,
         startDateTime = startDateTime,
+        endDateTime = endDateTime,
         fueltypeentsoe = fueltypeentsoe,
         orderBy = orderBy,
         timezone = timezone,

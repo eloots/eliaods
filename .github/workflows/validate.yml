@@ -28,4 +28,4 @@ jobs:
       - run: java --version
 
       - name: Check code formatting
-        run: sbt "scalafmtCheckAll ; scalafmtSbtCheck"
+        run: sbt "scalafmtCheckAll ; web/scalafmtCheckAll ; scalafmtSbtCheck"

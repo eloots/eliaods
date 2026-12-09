@@ -25,6 +25,7 @@ object QueryParametersProduction:
    def queryParams(
        dataSet: EliaProductionDatasetCodes,
        startDateTime: String,
+       endDateTime: String,
        fueltypeentsoe: String,
        orderBy: String,
        timezone: String,
@@ -44,6 +45,7 @@ object QueryParametersProduction:
            "include_app_metas" -> include_app_metas)
       dataSet match {
          case ODS201 =>
-            genericQueryParams("where") = s"""datetime>="$startDateTime" AND fueltypeentsoe = "$fueltypeentsoe""""
+            genericQueryParams("where") =
+               s"""datetime>="$startDateTime" AND datetime<"$endDateTime" AND fueltypeentsoe = "$fueltypeentsoe""""
       }
       genericQueryParams.toMap
