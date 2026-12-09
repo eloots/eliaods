@@ -95,6 +95,15 @@ object Main extends Command[Options]:
    def run(options: Options, args: RemainingArgs): Unit =
       val startDate = options.startDate.toLocalDate
       val endDate = options.endDate.fold(startDate)(_.toLocalDate)
+
+      // Elia publishes production data afterwards only; for days after today it only publishes PV and wind forecasts
+      val today = org.joda.time.LocalDate.now(EliaCache.BelgianTimeZone)
+      if options.addProductionData && endDate.isAfter(today) then
+         System.err.println(
+           s"Production data (-ap) is only available up to today ($today), the period ends on $endDate. " +
+              "Without -ap, PV and wind forecasts can be reported for days after today.")
+         System.exit(-1)
+
       EliaData.fetchPeriod(
         startDate,
         endDate,
