@@ -20,6 +20,7 @@
     { name: "Storage (pumped hydro, batteries)", color: "--series-6", fields: ["hydroPumpedStorage", "energyStorage"] },
   ];
   const ALL_PRODUCTION_FIELDS = PRODUCTION_GROUPS.flatMap((g) => g.fields);
+  const FOSSIL_FIELDS = ["fossilGas", "fossilOil"];
 
   const charts = {};
   let payload = null;
@@ -32,7 +33,11 @@
   const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const isoDay = (d) => d.toISOString().slice(0, 10);
 
-  const sumFields = (prod, fields, i) => fields.reduce((acc, f) => acc + (prod[f][i] ?? 0), 0);
+  // null when none of the fields has a value: a gap in Elia's production data, drawn as a gap
+  const sumFields = (prod, fields, i) => {
+    const values = fields.map((f) => prod[f][i]).filter((v) => v != null);
+    return values.length ? values.reduce((acc, v) => acc + v, 0) : null;
+  };
   const add = (a, b) => a.map((v, i) => (v == null || b[i] == null ? null : v + b[i]));
 
   // ---------- chart building blocks ----------
@@ -71,7 +76,9 @@
       textStyle: { fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif" },
       grid: { left: 8, right: 16, top: legend ? 36 : 12, bottom: 8, containLabel: true },
       legend: legend
-        ? { top: 0, left: 0, icon: "roundRect", itemWidth: 14, itemHeight: 4, textStyle: { color: t.muted } }
+        ? // A line series draws its own legend icon: a stretch of its line (dashed for a dashed series) with a symbol
+          // on top. The transparent item style hides that symbol, so the icon shows just the line style.
+          { top: 0, left: 0, itemWidth: 24, itemHeight: 8, itemStyle: { opacity: 0 }, textStyle: { color: t.muted } }
         : undefined,
       tooltip: tooltip(t, valueFormatter),
       xAxis: {
@@ -160,11 +167,44 @@
       true
     );
 
+    $("card-renewables-nuclear").hidden = !production;
+    $("card-fossil").hidden = !production;
     $("card-production").hidden = !production;
     if (production) {
-      chart("chart-production").setOption(
+      const fossilColor = cssVar(PRODUCTION_GROUPS.find((g) => g.name.startsWith("Fossil")).color);
+      // Same value as the CSV column "Production All Renewables And Nuclear"; total production gives the context
+      chart("chart-renewables-nuclear").setOption(
         {
           ...baseOption(t, mwOpts),
+          series: [
+            line("All renewables + nuclear", points(ts, production.allRenewablesAndNuclear), t.text),
+            line("Fossil (gas + oil)", points(ts, ts.map((_, i) => sumFields(production, FOSSIL_FIELDS, i))), fossilColor),
+            line("Total production", points(ts, ts.map((_, i) => sumFields(production, ALL_PRODUCTION_FIELDS, i))), t.muted, {
+              dashed: true,
+            }),
+          ],
+        },
+        true
+      );
+
+      // Gas and oil share the fossil colour of the production mix; the line style tells them apart
+      chart("chart-fossil").setOption(
+        {
+          ...baseOption(t, mwOpts),
+          series: [
+            line("Fossil gas", points(ts, production.fossilGas), fossilColor),
+            line("Fossil oil", points(ts, production.fossilOil), fossilColor, { dashed: true }),
+          ],
+        },
+        true
+      );
+
+      // Filled areas: a filled legend icon (their outline is the surface colour)
+      const productionOption = baseOption(t, mwOpts);
+      productionOption.legend = { ...productionOption.legend, icon: "roundRect", itemWidth: 14, itemHeight: 4, itemStyle: {} };
+      chart("chart-production").setOption(
+        {
+          ...productionOption,
           series: PRODUCTION_GROUPS.map((g) => {
             const color = cssVar(g.color);
             return {
@@ -209,10 +249,14 @@
     if (production) {
       const total = ts.map((_, i) => sumFields(production, ALL_PRODUCTION_FIELDS, i));
       const totalGWh = energyGWh(total);
+      // Shares are computed over the quarter hours for which production data is available
+      const gaps = total.filter((v) => v == null).length;
+      const pvWindWithProductionGWh = energyGWh(pvWind.map((v, i) => (total[i] == null ? null : v)));
+      const shares = `PV + wind ${nf1.format((pvWindWithProductionGWh / totalGWh) * 100)} % · nuclear ${nf1.format((energyGWh(production.nuclear) / totalGWh) * 100)} %`;
       tiles.push({
         label: "Total production",
         value: totalGWh,
-        detail: `PV + wind ${nf1.format((pvWindGWh / totalGWh) * 100)} % · nuclear ${nf1.format((energyGWh(production.nuclear) / totalGWh) * 100)} %`,
+        detail: gaps ? `${shares} · ${gaps} quarter hour${gaps > 1 ? "s" : ""} without data` : shares,
       });
     }
 
@@ -242,6 +286,8 @@
     ];
     if (production) {
       PRODUCTION_GROUPS.forEach((g) => columns.push([g.name, ts.map((_, i) => sumFields(production, g.fields, i))]));
+      columns.push(["All renewables + nuclear", production.allRenewablesAndNuclear]);
+      columns.push(["Fossil gas", production.fossilGas], ["Fossil oil", production.fossilOil]);
     }
     const head = `<thead><tr><th>Time</th>${columns.map(([n]) => `<th>${n} (MW)</th>`).join("")}</tr></thead>`;
     const body = ts
