@@ -1,10 +1,14 @@
 package org.eloots.eliaods
 
+import java.util.concurrent.Executors
+
+import scala.concurrent.duration.Duration
+import scala.concurrent.{Await, ExecutionContext, Future}
 import scala.util.{Try, Success, Failure}
 
-import org.joda.time.DateTime
+import org.joda.time.{DateTime, LocalDate}
 
-/** Retrieves PV, wind and (optionally) production data for one day and merges them per sample time.
+/** Retrieves PV, wind and (optionally) production data for one day or a period of days and merges them per sample time.
   *
   * Shared by the command line tool and the web application: it never exits the JVM, failures are reported as a
   * `Failure`.
@@ -22,6 +26,55 @@ object EliaData:
      * only partial) data yet
      */
    final class InconsistentDataException(message: String) extends RuntimeException(message)
+
+   /** The data of the given day of a period could not be retrieved */
+   final case class DayFetchException(date: LocalDate, reason: Throwable)
+       extends RuntimeException(s"$date: ${reason.getMessage}", reason)
+
+   /** Maximum number of days in a period */
+   val MaxPeriodDays = 31
+
+   /** Default number of days of a period that are retrieved in parallel */
+   val DefaultParallelism = 4
+
+   /** The days from `start` up to and including `end` */
+   def days(start: LocalDate, end: LocalDate): Vector[LocalDate] =
+      Iterator.iterate(start)(_.plusDays(1)).takeWhile(!_.isAfter(end)).toVector
+
+   /** The data for the days from `startDate` up to and including `endDate`, retrieved day by day (so cached days are
+     * reused) with up to `parallelism` days retrieved at the same time. Fails if the data of any day cannot be
+     * retrieved: the failure is a [[DayFetchException]] naming the first such day.
+     */
+   def fetchPeriod(
+       startDate: LocalDate,
+       endDate: LocalDate,
+       region: String,
+       addProductionData: Boolean,
+       refreshCache: Boolean = false,
+       parallelism: Int = DefaultParallelism,
+       cache: EliaCache = EliaCache.default): Try[EliaAgregateData] =
+      val period = days(startDate, endDate)
+      if period.isEmpty then
+         Failure(IllegalArgumentException(s"The end date ($endDate) is before the start date ($startDate)"))
+      else if period.size > MaxPeriodDays then
+         Failure(
+           IllegalArgumentException(
+             s"A period can have at most $MaxPeriodDays days ($startDate - $endDate has ${period.size})"))
+      else
+         val executor = Executors.newFixedThreadPool(parallelism.max(1).min(period.size))
+         given ExecutionContext = ExecutionContext.fromExecutor(executor)
+         try
+            val results = Await.result(
+              Future.sequence(period.map { day =>
+                 Future(
+                   day -> Try(
+                     fetch(day.toDateTimeAtStartOfDay, region, addProductionData, refreshCache, cache)).flatten)
+              }),
+              Duration.Inf)
+            results
+               .collectFirst { case (day, Failure(reason)) => Failure(DayFetchException(day, reason)) }
+               .getOrElse(Success(results.flatMap((_, data) => data.get).toMap))
+         finally executor.shutdown()
 
    /** The data for the day of `startDate`: from the cache if that day was retrieved before, otherwise from Elia.
      *

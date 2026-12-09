@@ -7,6 +7,18 @@ This is a normal sbt project. You can compile code with `sbt compile`, run it wi
 For more information on the sbt-dotty plugin, see the
 [scala3-example-project](https://github.com/scala/scala3-example-project/blob/main/README.md).
 
+### Periods
+
+`-sd` and `-ed` (both `yyyyMMdd`, the end date included) select a period of at most 31 days, e.g.
+
+```
+eliaods -sd 20261124 -ed 20261130 -ap
+```
+
+A period is retrieved day by day, so cached days are reused; by default 4 days are retrieved in parallel
+(`-par 1` retrieves one day at a time). If the data of a day cannot be retrieved, the command fails and
+names that day.
+
 ### Cache
 
 Data of days that ended at least a day ago (Belgian time) and are complete (a PV and wind sample for every quarter
@@ -24,6 +36,13 @@ Each day is a JSON file in `v2/<region>/<yyyy-MM-dd>.json`.
 Elia may revise published data; to retrieve a day again and update the cache, use `-rc` on the command line
 or add `refresh=true` to the web API request. Deleting the directory clears the cache.
 
+### Measurements not published (yet)
+
+Elia publishes forecasts before measurements: for the rest of today, and for days in the future (PV about 10
+days ahead, wind about 6 days ahead), only forecasts are available. Measurements that have not been published
+are reported as `nan` in the CSV output (`-sd` can be a future date; with `-ap` such a day fails, as there is
+no production data). Days with such measurements are not cached.
+
 ### Gaps in production data
 
 Elia's production data (`-ap`) occasionally misses some quarters of an hour for all fuel types. Such samples are
@@ -39,8 +58,18 @@ PV, wind and PV + wind (measured vs forecast), load factors and the production m
 sbt web/run
 ```
 
-and browse to <http://localhost:9000>. The day and production toggle are kept in the URL
-(e.g. `/?date=2026-12-08&production=true`), so a view can be bookmarked.
+and browse to <http://localhost:9000>. The period (from/to, at most 31 days) and production toggle are kept
+in the URL (e.g. `/?date=2026-11-24&end=2026-11-30&production=true`), so a view can be bookmarked.
+
+The page retrieves a period day by day; a day that cannot be retrieved is skipped with a warning and shown as
+a gap. The number of days retrieved in parallel and the maximum period length are set in
+`web/conf/application.conf` (`eliaods.parallelism`, default 4, or the environment variable
+`ELIAODS_PARALLELISM`; `eliaods.max-period-days`, default 31). Keep `elia-dispatcher`'s pool size at least
+`eliaods.parallelism`.
+
+Without production data, the page can also show days in the future (forecasts only), up to
+`eliaods.forecast-days` (default 7) days after today. A day for which Elia has no wind forecast yet is
+skipped with a warning.
 
 The data is also available as JSON: `GET /api/day?date=yyyy-MM-dd&production=true|false`.
 

@@ -3,7 +3,6 @@ package org.eloots.eliaods
 import scala.util.{Success, Failure}
 import com.github.nscala_time.time.Imports.*
 import org.joda.time.format.DateTimeFormatter
-import org.joda.time.Instant
 
 import caseapp.core.app.Command
 import caseapp.core.argparser.{ArgParser, SimpleArgParser}
@@ -67,19 +66,17 @@ implicit lazy val myDateTimeParser: ArgParser[DateTime] =
       }
    }
 
-val epochDT = DateTime(Instant.EPOCH)
-
 final case class Options(
     @Name("-region")
     @ValueDescription("Region")
     @Hidden
     region: String = "Belgium",
     @Name("-sd")
-    @ValueDescription("Start date for pricing")
+    @ValueDescription("Start date (yyyyMMdd), default today")
     startDate: DateTime = DateTime.now(),
-    //  @Name("-ed")
-    //  @ValueDescription("End date for pricing")
-    //  endDate: DateTime = epochDT,
+    @Name("-ed")
+    @ValueDescription("End date (yyyyMMdd), included; default the start date. A period has at most 31 days")
+    endDate: Option[DateTime] = None,
     @Name("-nh")
     @ValueDescription("No header")
     noHeader: Boolean = false,
@@ -88,17 +85,31 @@ final case class Options(
     addProductionData: Boolean = false,
     @Name("-rc")
     @ValueDescription("Ignore cached data: retrieve it from Elia and update the cache")
-    refreshCache: Boolean = false)
+    refreshCache: Boolean = false,
+    @Name("-par")
+    @ValueDescription("Number of days retrieved in parallel")
+    parallelism: Int = EliaData.DefaultParallelism)
 
 object Main extends Command[Options]:
 
    def run(options: Options, args: RemainingArgs): Unit =
-      EliaData.fetch(options.startDate, options.region, options.addProductionData, options.refreshCache) match {
+      val startDate = options.startDate.toLocalDate
+      val endDate = options.endDate.fold(startDate)(_.toLocalDate)
+      EliaData.fetchPeriod(
+        startDate,
+        endDate,
+        options.region,
+        options.addProductionData,
+        options.refreshCache,
+        options.parallelism) match {
          case Success(value) =>
             println(s"""${QueriesAgregate
                   .formatResultsAgregate(value, options.noHeader, options.addProductionData)
                   .mkString("\n")}""")
-         case Failure(reason: EliaData.InconsistentDataException) =>
+         case Failure(EliaData.DayFetchException(date, reason: EliaData.InconsistentDataException)) =>
+            System.err.println(s"$date: ${reason.getMessage()}")
+            System.exit(-1)
+         case Failure(reason: IllegalArgumentException) =>
             System.err.println(reason.getMessage())
             System.exit(-1)
          case Failure(reason) =>

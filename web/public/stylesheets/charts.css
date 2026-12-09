@@ -94,6 +94,8 @@ input[type="date"], .button {
 .status { min-height: 20px; margin: 0 0 12px; color: var(--text-secondary); }
 .status.error { color: var(--critical); }
 .status.error::before { content: "⚠ "; }
+.status .warning { display: block; color: var(--text-primary); }
+.status .warning::before { content: "⚠ "; color: var(--critical); }
 
 .tiles {
   display: grid;

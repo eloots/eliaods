@@ -6,7 +6,7 @@ import scala.concurrent.Future
 import scala.util.{Failure, Success, Try}
 
 import org.joda.time.LocalDate
-import play.api.Logging
+import play.api.{Configuration, Logging}
 import play.api.libs.json.*
 import play.api.mvc.*
 
@@ -14,13 +14,22 @@ import org.eloots.eliaods.*
 import services.EliaExecutionContext
 
 @Singleton
-class ChartsController @Inject() (cc: ControllerComponents, eliaEc: EliaExecutionContext)
+class ChartsController @Inject() (cc: ControllerComponents, eliaEc: EliaExecutionContext, config: Configuration)
     extends AbstractController(cc)
     with Logging:
 
    def index: Action[AnyContent] = Action { implicit request =>
-      Ok(views.html.index())
+      Ok(views.html.index(parallelism, maxPeriodDays, forecastDays))
    }
+
+   /** Number of days of a period the web page retrieves in parallel */
+   private val parallelism = config.get[Int]("eliaods.parallelism").max(1)
+
+   /** Maximum number of days of a period the web page shows */
+   private val maxPeriodDays = config.get[Int]("eliaods.max-period-days").max(1)
+
+   /** Number of days after today the web page can show (forecasts only, without production data) */
+   private val forecastDays = config.get[Int]("eliaods.forecast-days").max(0)
 
    /** Merged PV, wind and optionally production data for one day.
      *

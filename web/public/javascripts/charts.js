@@ -1,5 +1,6 @@
-/* Renders one day of Elia open data with Apache ECharts.
- * Data comes from /api/day (see ChartsController); colours come from CSS custom properties in charts.css. */
+/* Renders one day, or a period of days, of Elia open data with Apache ECharts.
+ * Data comes from /api/day (see ChartsController), one request per day, so the server's per-day cache is reused;
+ * colours come from CSS custom properties in charts.css. */
 (() => {
   "use strict";
 
@@ -22,8 +23,14 @@
   const ALL_PRODUCTION_FIELDS = PRODUCTION_GROUPS.flatMap((g) => g.fields);
   const FOSSIL_FIELDS = ["fossilGas", "fossilOil"];
 
+  // From conf/application.conf, via the page (see index.scala.html)
+  const PARALLELISM = Math.max(1, Number(document.body.dataset.parallelism) || 4);
+  const MAX_PERIOD_DAYS = Math.max(1, Number(document.body.dataset.maxPeriodDays) || 31);
+  const FORECAST_DAYS = Math.max(0, Number(document.body.dataset.forecastDays) || 0);
+
   const charts = {};
   let payload = null;
+  let multiDay = false; // the payload spans more than one day
 
   // ---------- formatting ----------
   const nf0 = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
@@ -31,6 +38,11 @@
   const fmtMW = (v) => (v == null ? "–" : `${nf0.format(v)} MW`);
   const fmtPct = (v) => (v == null ? "–" : `${nf1.format(v)} %`);
   const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  const fmtDate = (ms) => new Date(ms).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
+  // A moment in the payload: the time, preceded by the date when the payload spans several days
+  const fmtWhen = (ms) => (multiDay ? `${fmtDate(ms)} ${fmtTime(ms)}` : fmtTime(ms));
+  const fmtLongDate = (iso) =>
+    new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" });
   const isoDay = (d) => d.toISOString().slice(0, 10);
 
   // null when none of the fields has a value: a gap in Elia's production data, drawn as a gap
@@ -65,7 +77,7 @@
               <span>${p.marker}${p.seriesName}</span>
               <b style="font-variant-numeric:tabular-nums">${valueFormatter(p.value[1])}</b></div>`)
           .join("");
-        return `<div style="color:${t.muted};margin-bottom:4px">${fmtTime(params[0].value[0])}</div>${rows}`;
+        return `<div style="color:${t.muted};margin-bottom:4px">${fmtWhen(params[0].value[0])}</div>${rows}`;
       },
     };
   }
@@ -74,7 +86,7 @@
     return {
       animationDuration: 300,
       textStyle: { fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif" },
-      grid: { left: 8, right: 16, top: legend ? 36 : 12, bottom: 8, containLabel: true },
+      grid: { left: 8, right: 16, top: legend ? 36 : 12, bottom: multiDay ? 40 : 8, containLabel: true },
       legend: legend
         ? // A line series draws its own legend icon: a stretch of its line (dashed for a dashed series) with a symbol
           // on top. The transparent item style hides that symbol, so the icon shows just the line style.
@@ -85,9 +97,29 @@
         type: "time",
         axisLine: { lineStyle: { color: t.baseline } },
         axisTick: { show: false },
-        axisLabel: { color: t.muted, formatter: "{HH}:{mm}", hideOverlap: true },
+        axisLabel: {
+          color: t.muted,
+          hideOverlap: true,
+          // A period shows the date at the start of each day
+          formatter: multiDay ? { day: "{d} {MMM}", hour: "{HH}:{mm}", minute: "{HH}:{mm}" } : "{HH}:{mm}",
+        },
         splitLine: { show: false },
       },
+      // A period can be zoomed: drag the slider or scroll in the chart; all charts zoom together
+      dataZoom: multiDay
+        ? [
+            { type: "inside" },
+            {
+              type: "slider",
+              height: 18,
+              bottom: 4,
+              borderColor: t.grid,
+              textStyle: { color: t.muted },
+              labelFormatter: (ms) => fmtDate(ms),
+              brushSelect: false,
+            },
+          ]
+        : [],
       yAxis: {
         type: "value",
         axisLabel: { color: t.muted, formatter: yFormatter },
@@ -114,6 +146,8 @@
 
   function chart(id) {
     if (!charts[id]) charts[id] = echarts.init($(id), null, { renderer: "canvas" });
+    // For a period, the charts are connected: zooming one zooms all of them
+    charts[id].group = multiDay ? "period" : "";
     return charts[id];
   }
 
@@ -153,7 +187,8 @@
     const pct = (arr) => arr.map((v) => (v == null ? null : v * 100));
     const combinedLoadFactor = pv.measured.map((_, i) => {
       const cap = pv.capacity[i] + wind.capacity[i];
-      return cap > 0 ? ((pv.measured[i] + wind.measured[i]) / cap) * 100 : null;
+      if (pv.measured[i] == null || wind.measured[i] == null || !(cap > 0)) return null;
+      return ((pv.measured[i] + wind.measured[i]) / cap) * 100;
     });
     chart("chart-loadfactor").setOption(
       {
@@ -227,6 +262,7 @@
       );
     }
 
+    if (multiDay) echarts.connect("period");
     renderTiles(ts);
     renderTable(ts);
     Object.values(charts).forEach((c) => c.resize());
@@ -239,18 +275,35 @@
     const peak = (arr) =>
       arr.reduce((best, v, i) => (v != null && v > best.value ? { value: v, at: ts[i] } : best), { value: -Infinity });
 
+    // Measured energy covers the quarter hours that were measured; the forecast covers the whole period. Without any
+    // measurement (a period in the future) the tile shows the forecast.
+    const energyTile = (label, measured, forecast) => {
+      const forecastGWh = nf1.format(energyGWh(forecast));
+      const measuredIdx = measured.flatMap((v, i) => (v == null ? [] : [i]));
+      if (!measuredIdx.length) {
+        const p = peak(forecast);
+        return { label: `${label} (forecast)`, value: energyGWh(forecast), detail: `peak ${fmtMW(p.value)} at ${fmtWhen(p.at)}` };
+      }
+      const p = peak(measured);
+      const notMeasured = measured.some((v, i) => v == null && forecast[i] != null);
+      const detail = notMeasured
+        ? [`peak ${fmtMW(p.value)} at ${fmtWhen(p.at)}`, `measured until ${fmtWhen(ts[measuredIdx[measuredIdx.length - 1]])}`, `forecast ${forecastGWh} GWh for the whole period`]
+        : [`peak ${fmtMW(p.value)} at ${fmtWhen(p.at)}`, `forecast ${forecastGWh} GWh`];
+      return { label, value: energyGWh(measured), detail: detail.join(" · ") };
+    };
+
     const pvWind = add(pv.measured, wind.measured);
-    const pvWindGWh = energyGWh(pvWind);
     const tiles = [
-      { label: "PV energy", value: energyGWh(pv.measured), detail: `peak ${fmtMW(peak(pv.measured).value)} at ${fmtTime(peak(pv.measured).at)}` },
-      { label: "Wind energy", value: energyGWh(wind.measured), detail: `peak ${fmtMW(peak(wind.measured).value)} at ${fmtTime(peak(wind.measured).at)}` },
-      { label: "PV + wind energy", value: pvWindGWh, detail: `forecast ${nf1.format(energyGWh(add(pv.forecast, wind.forecast)))} GWh` },
+      energyTile("PV energy", pv.measured, pv.forecast),
+      energyTile("Wind energy", wind.measured, wind.forecast),
+      energyTile("PV + wind energy", pvWind, add(pv.forecast, wind.forecast)),
     ];
     if (production) {
       const total = ts.map((_, i) => sumFields(production, ALL_PRODUCTION_FIELDS, i));
       const totalGWh = energyGWh(total);
       // Shares are computed over the quarter hours for which production data is available
-      const gaps = total.filter((v) => v == null).length;
+      // Skipped days are reported in the status line, not as quarter hours without data
+      const gaps = total.filter((v, i) => v == null && !payload.gapMarkers.has(i)).length;
       const pvWindWithProductionGWh = energyGWh(pvWind.map((v, i) => (total[i] == null ? null : v)));
       const shares = `PV + wind ${nf1.format((pvWindWithProductionGWh / totalGWh) * 100)} % · nuclear ${nf1.format((energyGWh(production.nuclear) / totalGWh) * 100)} %`;
       tiles.push({
@@ -289,39 +342,155 @@
       columns.push(["All renewables + nuclear", production.allRenewablesAndNuclear]);
       columns.push(["Fossil gas", production.fossilGas], ["Fossil oil", production.fossilOil]);
     }
-    const head = `<thead><tr><th>Time</th>${columns.map(([n]) => `<th>${n} (MW)</th>`).join("")}</tr></thead>`;
+    const head = `<thead><tr><th>${multiDay ? "Date and time" : "Time"}</th>${columns.map(([n]) => `<th>${n} (MW)</th>`).join("")}</tr></thead>`;
     const body = ts
-      .map((t, i) => `<tr><td>${fmtTime(t)}</td>${columns.map(([, c]) => `<td>${c[i] == null ? "–" : nf0.format(c[i])}</td>`).join("")}</tr>`)
+      .map((t, i) => `<tr><td>${fmtWhen(t)}</td>${columns.map(([, c]) => `<td>${c[i] == null ? "–" : nf0.format(c[i])}</td>`).join("")}</tr>`)
       .join("");
     $("data-table").innerHTML = head + `<tbody>${body}</tbody>`;
   }
 
   // ---------- data loading ----------
-  function setStatus(text, isError = false) {
+  function setStatus(text, isError = false, warnings = []) {
     $("status").textContent = text;
     $("status").classList.toggle("error", isError);
+    warnings.forEach((w) => {
+      const el = document.createElement("span");
+      el.className = "warning";
+      el.textContent = w;
+      $("status").append(el);
+    });
+  }
+
+  const addDays = (iso, days) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    d.setUTCDate(d.getUTCDate() + days);
+    return isoDay(d);
+  };
+
+  /** The days from start up to and including end, as yyyy-MM-dd */
+  function daysOf(start, end) {
+    const days = [];
+    for (let day = start; day <= end; day = addDays(day, 1)) days.push(day);
+    return days;
+  }
+
+  async function fetchDay(day, production) {
+    const response = await fetch(`/api/day?date=${encodeURIComponent(day)}&production=${production}`);
+    const json = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(json.error || `${response.status} ${response.statusText}`);
+    return json;
+  }
+
+  /** Applies fn to all items, at most `limit` at a time; the results are in the order of the items */
+  async function mapWithConcurrency(items, limit, fn) {
+    const results = new Array(items.length);
+    let next = 0;
+    const worker = async () => {
+      while (next < items.length) {
+        const i = next++;
+        results[i] = await fn(items[i]);
+      }
+    };
+    await Promise.all(Array.from({ length: Math.min(limit, items.length) }, worker));
+    return results;
+  }
+
+  /** Concatenates the days that were retrieved. A skipped day between retrieved days becomes one sample without
+   *  values, so the charts show a gap instead of a line across the missing day. */
+  function combine(results) {
+    const base = results.find((r) => r.data).data;
+    const groups = ["pv", "wind", "production"].filter((g) => base[g]);
+    // gapMarkers: indices of the samples standing in for skipped days
+    const out = { timestamps: [], pv: null, wind: null, production: null, gapMarkers: new Set() };
+    groups.forEach((g) => (out[g] = Object.fromEntries(Object.keys(base[g]).map((k) => [k, []]))));
+    const appendNulls = (n) => groups.forEach((g) => Object.values(out[g]).forEach((arr) => arr.push(...Array(n).fill(null))));
+
+    let gapDay = null;
+    for (const { day, data } of results) {
+      if (!data) {
+        if (out.timestamps.length && gapDay == null) gapDay = day;
+        continue;
+      }
+      if (gapDay != null) {
+        out.gapMarkers.add(out.timestamps.length);
+        out.timestamps.push(`${gapDay}T00:00:00`);
+        appendNulls(1);
+        gapDay = null;
+      }
+      out.timestamps.push(...data.timestamps);
+      groups.forEach((g) =>
+        Object.entries(out[g]).forEach(([k, arr]) => arr.push(...(data[g]?.[k] ?? Array(data.timestamps.length).fill(null))))
+      );
+    }
+    return out;
   }
 
   async function load() {
-    const date = $("date").value;
+    const start = $("date").value;
+    const end = $("end-date").value || start;
     const production = $("production").checked;
-    if (!date) return;
+    if (!start) return;
+
+    if (end < start) return setStatus("The end date is before the start date", true);
+    if (end > maxDate()) {
+      return setStatus(
+        production
+          ? "Production data is only available up to today: uncheck “Production by fuel type” to see forecasts"
+          : `Forecasts are available up to ${FORECAST_DAYS} days ahead`,
+        true
+      );
+    }
+    const days = daysOf(start, end);
+    if (days.length > MAX_PERIOD_DAYS) return setStatus(`A period can have at most ${MAX_PERIOD_DAYS} days (this one has ${days.length})`, true);
 
     const url = new URL(window.location.href);
-    url.searchParams.set("date", date);
+    url.searchParams.set("date", start);
+    url.searchParams.set("end", end);
     url.searchParams.set("production", production);
     history.replaceState(null, "", url);
 
     const submit = $("controls").querySelector("button[type=submit]");
     submit.disabled = true;
-    setStatus(production ? "Loading… (production data takes a few seconds)" : "Loading…");
+    let done = 0;
+    const progress = () =>
+      setStatus(
+        days.length === 1
+          ? production ? "Loading… (production data takes a few seconds)" : "Loading…"
+          : `Loading… ${done} of ${days.length} days` + (production ? " (production data takes a few seconds per day)" : "")
+      );
+    progress();
     try {
-      const response = await fetch(`/api/day?date=${encodeURIComponent(date)}&production=${production}`);
-      const json = await response.json();
-      if (!response.ok) throw new Error(json.error || response.statusText);
-      payload = json;
+      // A day that cannot be retrieved is skipped with a warning
+      const results = await mapWithConcurrency(days, PARALLELISM, async (day) => {
+        try {
+          return { day, data: await fetchDay(day, production) };
+        } catch (e) {
+          return { day, error: e.message };
+        } finally {
+          done++;
+          progress();
+        }
+      });
+      const failed = results.filter((r) => r.error);
+      if (failed.length === results.length) {
+        throw new Error(failed.length === 1 ? failed[0].error : `No data for any day of this period (${failed[0].error})`);
+      }
+
+      payload = combine(results);
+      multiDay = days.length > 1;
       render();
-      setStatus(`${new Date(date).toLocaleDateString(undefined, { weekday: "long", year: "numeric", month: "long", day: "numeric" })} — ${json.timestamps.length} samples`);
+      const period = multiDay ? `${fmtLongDate(start)} – ${fmtLongDate(end)}, ${days.length} days` : fmtLongDate(start);
+      const samples = results.reduce((n, r) => n + (r.data ? r.data.timestamps.length : 0), 0);
+      // Days of which nothing was measured (yet): the charts show only forecasts
+      const forecastOnly = results
+        .filter((r) => r.data && r.data.pv.measured.every((v) => v == null) && r.data.wind.measured.every((v) => v == null))
+        .map((r) => r.day);
+      setStatus(
+        `${period} — ${samples} samples` + (forecastOnly.length ? ` · forecast only: ${dayRanges(forecastOnly)}` : ""),
+        false,
+        [...(dateNote ? [dateNote] : []), ...failed.map((r) => `Skipped ${fmtLongDate(r.day)}: ${r.error}`)]
+      );
+      dateNote = null;
     } catch (e) {
       setStatus(e.message, true);
     } finally {
@@ -329,10 +498,45 @@
     }
   }
 
-  function shiftDay(days) {
-    const d = new Date($("date").value || Date.now());
-    d.setUTCDate(d.getUTCDate() + days);
-    $("date").value = isoDay(d);
+  const today = () => isoDay(new Date(Date.now() - new Date().getTimezoneOffset() * 60_000));
+
+  /** The last day that can be shown: today with production data, otherwise up to FORECAST_DAYS later (forecasts) */
+  const maxDate = () => ($("production").checked ? today() : addDays(today(), FORECAST_DAYS));
+
+  /** A note for the next status line, e.g. that the dates were moved */
+  let dateNote = null;
+
+  /** Sets the date pickers' limit; dates past it (after checking production) are moved back to it */
+  function applyDateLimits() {
+    const max = maxDate();
+    $("date").max = max;
+    $("end-date").max = max;
+    if ($("end-date").value > max) {
+      $("end-date").value = max;
+      if ($("date").value > max) $("date").value = max;
+      dateNote = "Production data is only available up to today: the period was moved to end today";
+    }
+  }
+
+  /** Days (yyyy-MM-dd, ascending) as ranges of consecutive days, e.g. "Thu, 10 Dec – Sat, 12 Dec" */
+  function dayRanges(days) {
+    const ranges = [];
+    days.forEach((day) => {
+      const last = ranges[ranges.length - 1];
+      if (last && addDays(last[1], 1) === day) last[1] = day;
+      else ranges.push([day, day]);
+    });
+    const fmt = (day) => fmtDate(Date.parse(`${day}T00:00:00`));
+    return ranges.map(([a, b]) => (a === b ? fmt(a) : `${fmt(a)} – ${fmt(b)}`)).join(", ");
+  }
+
+  /** Moves the period by its own length, backwards (-1) or forwards (1) */
+  function shiftPeriod(direction) {
+    const start = $("date").value;
+    const end = $("end-date").value || start;
+    const length = daysOf(start, end).length || 1;
+    $("date").value = addDays(start, direction * length);
+    $("end-date").value = addDays(end < start ? start : end, direction * length);
     load();
   }
 
@@ -341,15 +545,22 @@
     const yesterday = new Date();
     yesterday.setDate(yesterday.getDate() - 1);
     $("date").value = params.get("date") || isoDay(new Date(yesterday.getTime() - yesterday.getTimezoneOffset() * 60_000));
-    $("date").max = isoDay(new Date());
+    $("end-date").value = params.get("end") || $("date").value;
     if (params.has("production")) $("production").checked = params.get("production") === "true";
+    applyDateLimits();
+    // Checking production limits the period to today; unchecking it allows forecasts
+    $("production").addEventListener("change", applyDateLimits);
 
+    // Moving the start date past the end date moves the end date along, keeping a valid period
+    $("date").addEventListener("change", () => {
+      if ($("end-date").value < $("date").value) $("end-date").value = $("date").value;
+    });
     $("controls").addEventListener("submit", (e) => {
       e.preventDefault();
       load();
     });
-    $("prev-day").addEventListener("click", () => shiftDay(-1));
-    $("next-day").addEventListener("click", () => shiftDay(1));
+    $("prev-period").addEventListener("click", () => shiftPeriod(-1));
+    $("next-period").addEventListener("click", () => shiftPeriod(1));
     window.addEventListener("resize", () => Object.values(charts).forEach((c) => c.resize()));
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 
