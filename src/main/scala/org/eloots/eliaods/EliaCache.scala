@@ -84,12 +84,18 @@ object EliaCache:
       val end = date.plusDays(1).toDateTimeAtStartOfDay(BelgianTimeZone)
       (Duration(start, end).getStandardMinutes / 15).toInt
 
-   /** The day ended at least a day ago and has a sample with PV and wind measurements for every quarter hour, so its
-     * data will not change anymore
+   /** The day ended at least a day ago and has a sample for every quarter hour, with PV and wind measurements unless
+     * the day is older than [[MeasurementSettleDays]], so its data will not change anymore
      */
    def isComplete(date: LocalDate, data: EliaAgregateData, today: LocalDate = LocalDate.now(BelgianTimeZone)): Boolean =
       date.isBefore(today.minusDays(1)) && data.size == expectedSamples(date) &&
-         data.values.forall(s => !s.eliaPVDataElement.PVMeasured.isNaN && !s.eliaWindDataElement.windMeasured.isNaN)
+         (date.isBefore(today.minusDays(MeasurementSettleDays)) ||
+            data.values.forall(s => !s.eliaPVDataElement.PVMeasured.isNaN && !s.eliaWindDataElement.windMeasured.isNaN))
+
+   /** After this many days, a measurement that Elia has not published is considered a permanent gap (Elia's history has
+     * them, e.g. PV at 23:45 on 2024-10-15), so the day is cached with the gap. Before that, it may still be published.
+     */
+   val MeasurementSettleDays = 7
 
    // Only measured values are stored; load factors are derived from them when reading. A value that is not available
    // (NaN, e.g. a measurement that was not published) is stored as null.

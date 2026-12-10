@@ -166,9 +166,16 @@ class EliaCacheSuite extends munit.FunSuite:
          }
          .toMap
 
-   test("a day with measurements that were not published is not complete") {
+   test("a recent day with measurements that were not published is not complete") {
       val data = withoutMeasurements(sampleData(day, withProduction = false), Set(99))
       assert(!EliaCache.isComplete(day, data, today = day.plusDays(2)))
+      assert(!EliaCache.isComplete(day, data, today = day.plusDays(EliaCache.MeasurementSettleDays)))
+   }
+
+   test("an older day with measurements that were never published is complete: the gap is permanent") {
+      val data = withoutMeasurements(sampleData(day, withProduction = false), Set(99))
+      assert(EliaCache.isComplete(day, data, today = day.plusDays(EliaCache.MeasurementSettleDays + 1)))
+      assert(!EliaCache.isComplete(day, data.tail, today = day.plusDays(30)), "a missing sample")
    }
 
    tempDir.test("measurements that were not published round-trip as NaN") { dir =>
