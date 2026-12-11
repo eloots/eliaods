@@ -13,9 +13,12 @@ import sbt.KeyRanks
 
 lazy val root = project
    .in(file("."))
-   .enablePlugins(NativeImagePlugin)
+   .enablePlugins(NativeImagePlugin, BuildInfoPlugin)
    .settings(
      name := "eliaods",
+     // org.eloots.eliaods.BuildInfo, with the version for --version
+     buildInfoKeys := Seq[BuildInfoKey](name, version),
+     buildInfoPackage := "org.eloots.eliaods",
 
      Global / onChangedBuildSource := ReloadOnSourceChanges,
 

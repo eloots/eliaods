@@ -9,7 +9,7 @@ import caseapp.core.argparser.{ArgParser, SimpleArgParser}
 import caseapp.core.Error
 import caseapp.Hidden
 
-import caseapp.{Name, RemainingArgs, ValueDescription}
+import caseapp.{HelpMessage, Name, RemainingArgs, ValueDescription}
 
 import org.joda.time.DateTime
 
@@ -68,42 +68,57 @@ implicit lazy val myDateTimeParser: ArgParser[DateTime] =
 
 final case class Options(
     @Name("-region")
-    @ValueDescription("Region")
+    @HelpMessage("Region")
     @Hidden
     region: String = "Belgium",
     @Name("-sd")
-    @ValueDescription("Start date (yyyyMMdd), default today (Belgian time)")
+    @ValueDescription("yyyyMMdd")
+    @HelpMessage("Start date, default today (Belgian time)")
     startDate: Option[DateTime] = None,
     @Name("-ed")
-    @ValueDescription("End date (yyyyMMdd), included; default the start date. A period has at most 31 days")
+    @ValueDescription("yyyyMMdd")
+    @HelpMessage("End date, included; default the start date. A period has at most 31 days")
     endDate: Option[DateTime] = None,
     @Name("-nh")
-    @ValueDescription("No header")
+    @HelpMessage("No header")
     noHeader: Boolean = false,
     @Name("-ap")
-    @ValueDescription("Report overall production by source")
+    @HelpMessage("Report overall production by source")
     addProductionData: Boolean = false,
     @Name("-pr")
-    @ValueDescription(
+    @HelpMessage(
       "Report day-ahead prices (EUR/MWh) for Belgium from ENTSO-E instead, as a separate CSV. Needs an API key")
     prices: Boolean = false,
     @Name("-ak")
-    @ValueDescription(s"ENTSO-E API key for -pr, default the environment variable ENTSOE_API_KEY (preferred)")
+    @ValueDescription("key")
+    @HelpMessage("ENTSO-E API key for -pr, default the environment variable ENTSOE_API_KEY (preferred)")
     apiKey: Option[String] = None,
     @Name("-rc")
-    @ValueDescription("Ignore cached data: retrieve it again and update the cache")
+    @HelpMessage("Ignore cached data: retrieve it again and update the cache")
     refreshCache: Boolean = false,
     @Name("-par")
-    @ValueDescription("Number of days of Elia data retrieved in parallel (prices are retrieved in one request)")
-    parallelism: Int = EliaData.DefaultParallelism)
+    @ValueDescription("days")
+    @HelpMessage(
+      s"Number of days of Elia data retrieved in parallel, default ${EliaData.DefaultParallelism} (prices are retrieved in one request)")
+    parallelism: Int = EliaData.DefaultParallelism,
+    @Name("-v")
+    @HelpMessage("Print the version and exit")
+    version: Boolean = false)
 
 object Main extends Command[Options]:
+
+   // The program name in the usage line of --help
+   override def name: String = "eliaods"
 
    private def fail(message: String): Nothing =
       System.err.println(message)
       sys.exit(-1)
 
    def run(options: Options, args: RemainingArgs): Unit =
+      if options.version then
+         println(s"${BuildInfo.name} ${BuildInfo.version}")
+         sys.exit(0)
+
       // Dates are Belgian days, whatever the time zone of this system
       val today = LocalDate.now(EliaCache.BelgianTimeZone)
       val startDate = options.startDate.fold(today)(_.toLocalDate)
