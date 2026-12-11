@@ -1,86 +1,117 @@
-name: CI
+name: Release
+
+# Pushing a tag (e.g. v0.2.0) builds the command line tool as a native image for macOS, Linux and Windows, and the web
+# application as a zip, and attaches them to a GitHub release for that tag.
 on:
   push:
     tags: ['*']
 
-  pull_request:
-
 permissions:
-   contents: write
+  contents: write
 
 jobs:
-   release:
-      runs-on: [ "${{ matrix.os }}" ]
-      strategy:
-        fail-fast: false
-        matrix:
-          os: [ 'macos-latest', 'ubuntu-latest', 'windows-latest' ]
-          include:
-             - os: macos-latest
-               uploaded_filename_entsoe: entsoe-arm64-apple-darwin
-               local_path_entsoe: target/native-image/entsoe
-             - os: ubuntu-latest
-               uploaded_filename_entsoe: entsoe-x86_64-pc-linux
-               local_path_entsoe: target/native-image/entsoe
-             - os: windows-latest
-               uploaded_filename_entsoe: entsoe-x86_64-pc-win32.exe
-               local_path_entsoe: target\native-image\entsoe.exe
-      if: github.event_name == 'push' && startsWith(github.event.ref, 'refs/tags/')
 
-      steps:
-         - uses: sbt/setup-sbt@v1
-         - uses: actions/checkout@v7
-           with:
-            fetch-depth: 0
-         - uses: actions/setup-java@v6
-           with:
-            distribution: temurin
-            java-version: '25'
-            cache: 'sbt'
-            verify-signature: false
-         - run: java --version
+  native-image:
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            artifact: eliaods-arm64-apple-darwin
+            local_path: target/native-image/eliaods
+          - os: ubuntu-latest
+            artifact: eliaods-x86_64-pc-linux
+            local_path: target/native-image/eliaods
+          - os: windows-latest
+            artifact: eliaods-x86_64-pc-win32.exe
+            local_path: target/native-image/eliaods.exe
 
-         - name: Setup Windows C++ toolchain
-           uses: ilammy/msvc-dev-cmd@v1
-           if: ${{ matrix.os == 'windows-latest' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: 'sbt'
+          verify-signature: false
+      - uses: sbt/setup-sbt@v1
+      - run: java --version
 
-         - name: entsoe native image generation
-           shell: bash
-           run:
-             sbt nativeImage
+      - name: Setup Windows C++ toolchain
+        uses: ilammy/msvc-dev-cmd@v1
+        if: ${{ matrix.os == 'windows-latest' }}
 
-         - name: Rename artifacts
-           shell: bash
-           run: mv "${{ matrix.local_path_entsoe }}" "${{ matrix.uploaded_filename_entsoe }}"
+      # sbt-native-image downloads the GraalVM configured in build.sbt
+      - name: Build the native image
+        shell: bash
+        run: sbt nativeImage
 
-         - name: Upload entsoe artifacts
-           uses: actions/upload-artifact@v7
-           with:
-             name: ${{ matrix.uploaded_filename_entsoe }}
-             path: ${{ matrix.uploaded_filename_entsoe }}
-             if-no-files-found: error
-             retention-days: 1
-   
-   release_bits:
-      needs: release
-      runs-on: ubuntu-latest
-      if: github.event_name == 'push' && startsWith(github.event.ref, 'refs/tags/')
+      - name: Check that the native image runs
+        shell: bash
+        run: ./${{ matrix.local_path }} --help
 
-      steps:
-        - uses: actions/checkout@v7
-          with:
-            fetch-depth: 0
+      - name: Rename the native image
+        shell: bash
+        run: mv "${{ matrix.local_path }}" "${{ matrix.artifact }}"
 
-        - name: Download artifacts
-          uses: actions/download-artifact@v8
-          with:
-            path: artifacts
+      - uses: actions/upload-artifact@v7
+        with:
+          name: ${{ matrix.artifact }}
+          path: ${{ matrix.artifact }}
+          if-no-files-found: error
+          retention-days: 1
 
-        - name: Upload-to-release
-          uses: softprops/action-gh-release@v3
-          env:
-            token: ${{ secrets.RELEASE_TOKEN }}
-          with:
-            generate_release_notes: true
-            fail_on_unmatched_files: true
-            files: artifacts/*/*
+  web:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '25'
+          cache: 'sbt'
+          verify-signature: false
+      - uses: sbt/setup-sbt@v1
+
+      # A zip with start scripts for Unix and Windows (bin/eliaods-web, bin/eliaods-web.bat) and the jars: runs on any
+      # Java 25. Named after the tag.
+      - name: Package the web application
+        shell: bash
+        run: |
+          sbt web/dist
+          mv web/target/universal/eliaods-web-*.zip "eliaods-web-${{ github.ref_name }}.zip"
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: eliaods-web
+          path: eliaods-web-${{ github.ref_name }}.zip
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    needs: [ native-image, web ]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - uses: actions/download-artifact@v8
+        with:
+          path: artifacts
+
+      # Uses the workflow's GITHUB_TOKEN (contents: write above)
+      - uses: softprops/action-gh-release@v3
+        with:
+          generate_release_notes: true
+          # A tag with a hyphen (e.g. v0.2.0-rc1) makes a pre-release: handy to try the workflow
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          fail_on_unmatched_files: true
+          files: artifacts/*/*
