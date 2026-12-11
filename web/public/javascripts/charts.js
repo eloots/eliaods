@@ -528,6 +528,26 @@
         value: totalGWh,
         detail: gaps ? `${shares} · ${gaps} quarter hour${gaps > 1 ? "s" : ""} without data` : shares,
       });
+
+      // Elia only publishes what batteries feed into the grid (discharging), not what they take (charging).
+      // In MWh up to 10 GWh (a day's battery output is often below 1 GWh), in GWh for longer periods.
+      const battery = production.energyStorage;
+      const batteryMWh = energyGWh(battery) * 1000;
+      const quartersDischarging = battery.filter((v) => v != null && v > 0).length;
+      const batteryPeak = peak(battery);
+      // Quarters of an hour: up to two decimals, e.g. 37.25 h
+      const hoursDischarging = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(quartersDischarging * hours);
+      tiles.push({
+        label: "Battery storage (discharged)",
+        ...(batteryMWh < 10_000 ? { value: batteryMWh, unit: "MWh", format: nf0 } : { value: batteryMWh / 1000 }),
+        detail: quartersDischarging
+          ? [
+              `peak ${fmtMW(batteryPeak.value)} at ${fmtWhen(batteryPeak.at)}`,
+              `discharging during ${hoursDischarging} h`,
+              `${nf1.format((batteryMWh / 1000 / totalGWh) * 100)} % of production`,
+            ].join(" · ")
+          : "no discharging",
+      });
     }
 
     const intervals = pricesChecked() ? priceIntervals() : [];
@@ -546,12 +566,12 @@
     }
 
     $("tiles").replaceChildren(
-      ...tiles.map(({ label, value, unit = "GWh", detail }) => {
+      ...tiles.map(({ label, value, unit = "GWh", format = nf1, detail }) => {
         const el = document.createElement("div");
         el.className = "tile";
         el.innerHTML = `<div class="label"></div><div class="value"></div><div class="detail"></div>`;
         el.querySelector(".label").textContent = label;
-        el.querySelector(".value").textContent = nf1.format(value);
+        el.querySelector(".value").textContent = format.format(value);
         const unitEl = document.createElement("span");
         unitEl.className = "unit";
         unitEl.textContent = unit;
