@@ -4,7 +4,6 @@ import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageJvm
 import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageOptions
 import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageVersion
 import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageAgentMerge
-import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageInstalled
 import sbt.KeyRanks
 
 lazy val root = project
@@ -21,7 +20,8 @@ lazy val root = project
      Compile / scalacOptions ++= Seq("-Wunused:all"),
 
      nativeImageAgentMerge := true,
-     nativeImageInstalled := false,
+     // GraalVM is downloaded (nativeImageJvm, nativeImageVersion) unless the environment variable
+     // NATIVE_IMAGE_INSTALLED=true says it is installed, at GRAALVM_HOME (the release workflow does that)
      nativeImageJvm := "graalvm-java25",
      nativeImageVersion := "25.0.2",
      nativeImageOptions :=

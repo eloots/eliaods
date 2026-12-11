@@ -31,12 +31,14 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-java@v6
+      # GraalVM, the version in build.sbt (nativeImageVersion), also runs sbt. Installed here rather than downloaded by
+      # sbt-native-image, whose bundled launcher fails on Windows.
+      - uses: graalvm/setup-graalvm@v1
         with:
-          distribution: temurin
-          java-version: '25'
+          distribution: graalvm
+          java-version: '25.0.2'
           cache: 'sbt'
-          verify-signature: false
+          github-token: ${{ secrets.GITHUB_TOKEN }}
       # sbt/setup-sbt unpacks sbt with unzip, which Git Bash on the Windows runner doesn't have
       - name: Install unzip
         if: runner.os == 'Windows'
@@ -48,9 +50,11 @@ jobs:
         uses: ilammy/msvc-dev-cmd@v1
         if: ${{ matrix.os == 'windows-latest' }}
 
-      # sbt-native-image downloads the GraalVM configured in build.sbt
+      # NATIVE_IMAGE_INSTALLED makes sbt-native-image use the GraalVM at GRAALVM_HOME
       - name: Build the native image
         shell: bash
+        env:
+          NATIVE_IMAGE_INSTALLED: 'true'
         run: sbt nativeImage
 
       - name: Check that the native image runs
