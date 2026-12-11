@@ -766,6 +766,7 @@
       if (id !== loadId) return;
       payload = combine(results);
       renderedId = id;
+      showPeriod(start, end);
       multiDay = days.length > 1;
       render();
       const period = multiDay ? `${fmtLongDate(start)} – ${fmtLongDate(end)}, ${days.length} days` : fmtLongDate(start);
@@ -806,6 +807,38 @@
       if ($("date").value > max) $("date").value = max;
       dateNote = "Production data is only available up to today: the period was moved to end today";
     }
+  }
+
+  /** The period shown, e.g. "Thursday 10 December 2026" or "Mon 8 Dec – Sun 14 Dec 2026" */
+  function periodLabel(start, end) {
+    const date = (iso, options) => new Date(`${iso}T00:00:00`).toLocaleDateString(undefined, options);
+    if (start === end) return date(start, { weekday: "long", day: "numeric", month: "long", year: "numeric" });
+    const sameYear = start.slice(0, 4) === end.slice(0, 4);
+    const short = { weekday: "short", day: "numeric", month: "short" };
+    return `${date(start, sameYear ? short : { ...short, year: "numeric" })} – ${date(end, { ...short, year: "numeric" })}`;
+  }
+
+  /** Shows the period after each chart's title and in the compact bar */
+  function showPeriod(start, end) {
+    const label = periodLabel(start, end);
+    document.querySelectorAll(".period").forEach((el) => (el.textContent = label));
+    $("sticky-period").textContent = label;
+  }
+
+  /** The compact bar appears once the options at the top have scrolled out of view */
+  function initStickyBar() {
+    const bar = $("sticky-bar");
+    new IntersectionObserver(([entry]) => {
+      const visible = !entry.isIntersecting;
+      bar.classList.toggle("visible", visible);
+      bar.inert = !visible;
+    }).observe($("controls"));
+    $("sticky-prev").addEventListener("click", () => shiftPeriod(-1));
+    $("sticky-next").addEventListener("click", () => shiftPeriod(1));
+    $("sticky-top").addEventListener("click", () => {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+      $("date").focus({ preventScroll: true });
+    });
   }
 
   /** Days (yyyy-MM-dd, ascending) as ranges of consecutive days, e.g. "Thu, 10 Dec – Sat, 12 Dec" */
@@ -852,6 +885,7 @@
     });
     $("prev-period").addEventListener("click", () => shiftPeriod(-1));
     $("next-period").addEventListener("click", () => shiftPeriod(1));
+    initStickyBar();
     window.addEventListener("resize", () => Object.values(charts).forEach((c) => c.resize()));
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 
