@@ -31,6 +31,8 @@
         <p class="subtitle">Photovoltaic, wind and production per fuel type from the Elia open data platform, per 15 minutes.</p>
       </div>
       <form id="controls" class="controls">
+        <button type="button" class="button" data-shift-months="-12" aria-label="One year back">-1Y</button>
+        <button type="button" class="button" data-shift-months="-1" aria-label="One month back">-1M</button>
         <button type="button" id="prev-period" class="button" aria-label="Previous period">‹</button>
         <label class="field">
           <span>From</span>
@@ -41,6 +43,8 @@
           <input type="date" id="end-date" name="end" required>
         </label>
         <button type="button" id="next-period" class="button" aria-label="Next period">›</button>
+        <button type="button" class="button" data-shift-months="1" aria-label="One month forward">+1M</button>
+        <button type="button" class="button" data-shift-months="12" aria-label="One year forward">+1Y</button>
         <label class="checkbox">
           <input type="checkbox" id="production" name="production" checked>
           <span>Production by fuel type</span>

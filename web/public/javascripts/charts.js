@@ -891,6 +891,31 @@
     load();
   }
 
+  /** A yyyy-MM-dd date moved by whole months; a day that does not exist in the target month becomes its last day
+   *  (31 January + 1 month = 28 or 29 February). With toMonthEnd, the result is the last day of the target month. */
+  function addMonths(iso, months, toMonthEnd = false) {
+    const [y, m, d] = iso.split("-").map(Number);
+    const target = new Date(Date.UTC(y, m - 1 + months, 1));
+    const lastDay = new Date(Date.UTC(target.getUTCFullYear(), target.getUTCMonth() + 1, 0)).getUTCDate();
+    target.setUTCDate(toMonthEnd ? lastDay : Math.min(d, lastDay));
+    return isoDay(target);
+  }
+
+  /** Moves the period by whole months (12 = a year): both ends move by the same calendar distance, so the period keeps
+   *  its days as much as possible. A period ending on the last day of a month ends on the last day of the target month,
+   *  so a whole month stays a whole month. The period is shortened if it would exceed the maximum length. */
+  function shiftPeriodMonths(months) {
+    const start = $("date").value;
+    const end = $("end-date").value < start ? start : $("end-date").value || start;
+    const endIsMonthEnd = addDays(end, 1).endsWith("-01");
+    const newStart = addMonths(start, months);
+    let newEnd = addMonths(end, months, endIsMonthEnd);
+    if (daysOf(newStart, newEnd).length > MAX_PERIOD_DAYS) newEnd = addDays(newStart, MAX_PERIOD_DAYS - 1);
+    $("date").value = newStart;
+    $("end-date").value = newEnd;
+    load();
+  }
+
   function init() {
     const params = new URLSearchParams(window.location.search);
     const yesterday = new Date();
@@ -913,6 +938,9 @@
     });
     $("prev-period").addEventListener("click", () => shiftPeriod(-1));
     $("next-period").addEventListener("click", () => shiftPeriod(1));
+    document.querySelectorAll("[data-shift-months]").forEach((button) =>
+      button.addEventListener("click", () => shiftPeriodMonths(Number(button.dataset.shiftMonths)))
+    );
     initStickyBar();
     window.addEventListener("resize", () => Object.values(charts).forEach((c) => c.resize()));
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
