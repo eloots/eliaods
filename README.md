@@ -12,6 +12,8 @@ After retrieval of the data for a given time period, the retrieved data is cache
 
 The repo also contains a web application that allows easy querying and presentation of the relevant production and pricing information in various charts.
 
+`eliaods --help` lists the options; `eliaods -v` prints the version, which comes from the release's git tag.
+
 ### Periods
 
 `-sd` and `-ed` (both `yyyyMMdd`, the end date included) select a period of at most 31 days, e.g.
