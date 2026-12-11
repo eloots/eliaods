@@ -5,5 +5,9 @@ GET     /                   controllers.ChartsController.index()
 # Complete days are cached; refresh=true retrieves the data from Elia again and updates the cache.
 GET     /api/day            controllers.ChartsController.day(date: String, production: Boolean ?= false, refresh: Boolean ?= false)
 
+# Day-ahead prices (EUR/MWh) for a period, per day, e.g. /api/prices?start=2026-12-01&end=2026-12-07
+# Days that are not cached are retrieved from ENTSO-E in one request; refresh=true retrieves all days again.
+GET     /api/prices         controllers.ChartsController.prices(start: String, end: String, refresh: Boolean ?= false)
+
 # Static resources (stylesheets, scripts and the ECharts webjar)
 GET     /assets/*file       controllers.Assets.versioned(path = "/public", file: Asset)

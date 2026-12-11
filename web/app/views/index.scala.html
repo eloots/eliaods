@@ -1,4 +1,4 @@
-@(parallelism: Int, maxPeriodDays: Int, forecastDays: Int)
+@(parallelism: Int, maxPeriodDays: Int, forecastDays: Int, pricesEnabled: Boolean)
 
 <!DOCTYPE html>
 <html lang="en">
@@ -10,7 +10,7 @@
   <script src="@routes.Assets.versioned("lib/echarts/dist/echarts.min.js")" defer></script>
   <script src="@routes.Assets.versioned("javascripts/charts.js")" defer></script>
 </head>
-<body data-parallelism="@parallelism" data-max-period-days="@maxPeriodDays" data-forecast-days="@forecastDays">
+<body data-parallelism="@parallelism" data-max-period-days="@maxPeriodDays" data-forecast-days="@forecastDays" data-prices-enabled="@pricesEnabled">
   <main class="viz-root">
     <header class="page-header">
       <div>
@@ -32,6 +32,12 @@
           <input type="checkbox" id="production" name="production" checked>
           <span>Production by fuel type</span>
         </label>
+        @if(pricesEnabled) {
+          <label class="checkbox">
+            <input type="checkbox" id="prices" name="prices" checked>
+            <span>Day-ahead prices</span>
+          </label>
+        }
         <button type="submit" class="button primary">Show</button>
       </form>
     </header>
@@ -65,6 +71,10 @@
         <figcaption><h2>Fossil gas and oil</h2><p>Generated power, MW</p></figcaption>
         <div id="chart-fossil" class="chart"></div>
       </figure>
+      <figure id="card-prices" class="card wide" hidden>
+        <figcaption><h2>Day-ahead price</h2><p>EPEX SPOT day-ahead market, Belgian bidding zone, EUR/MWh. Each price applies to its hour (up to 29 September 2025) or quarter hour.</p></figcaption>
+        <div id="chart-prices" class="chart"></div>
+      </figure>
       <figure id="card-production" class="card wide" hidden>
         <figcaption><h2>Production mix</h2><p>Generated power by fuel type, stacked, MW. Storage shows discharging only: Elia does not publish charging.</p></figcaption>
         <div id="chart-production" class="chart tall"></div>
@@ -77,7 +87,7 @@
     </details>
 
     <footer class="footer">
-      Source: <a href="https://opendata.elia.be">Elia Open Data</a> — datasets ods032/ods209/ods210 (PV), ods031/ods086 (wind), ods201 (production).
+      Source: <a href="https://opendata.elia.be">Elia Open Data</a> — datasets ods032/ods209/ods210 (PV), ods031/ods086 (wind), ods201 (production).@if(pricesEnabled) { Day-ahead prices: <a href="https://transparency.entsoe.eu">ENTSO-E Transparency Platform</a>.}
     </footer>
   </main>
 </body>

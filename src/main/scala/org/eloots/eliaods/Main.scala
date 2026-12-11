@@ -72,8 +72,8 @@ final case class Options(
     @Hidden
     region: String = "Belgium",
     @Name("-sd")
-    @ValueDescription("Start date (yyyyMMdd), default today")
-    startDate: DateTime = DateTime.now(),
+    @ValueDescription("Start date (yyyyMMdd), default today (Belgian time)")
+    startDate: Option[DateTime] = None,
     @Name("-ed")
     @ValueDescription("End date (yyyyMMdd), included; default the start date. A period has at most 31 days")
     endDate: Option[DateTime] = None,
@@ -83,21 +83,64 @@ final case class Options(
     @Name("-ap")
     @ValueDescription("Report overall production by source")
     addProductionData: Boolean = false,
+    @Name("-pr")
+    @ValueDescription(
+      "Report day-ahead prices (EUR/MWh) for Belgium from ENTSO-E instead, as a separate CSV. Needs an API key")
+    prices: Boolean = false,
+    @Name("-ak")
+    @ValueDescription(s"ENTSO-E API key for -pr, default the environment variable ENTSOE_API_KEY (preferred)")
+    apiKey: Option[String] = None,
     @Name("-rc")
-    @ValueDescription("Ignore cached data: retrieve it from Elia and update the cache")
+    @ValueDescription("Ignore cached data: retrieve it again and update the cache")
     refreshCache: Boolean = false,
     @Name("-par")
-    @ValueDescription("Number of days retrieved in parallel")
+    @ValueDescription("Number of days of Elia data retrieved in parallel (prices are retrieved in one request)")
     parallelism: Int = EliaData.DefaultParallelism)
 
 object Main extends Command[Options]:
 
+   private def fail(message: String): Nothing =
+      System.err.println(message)
+      sys.exit(-1)
+
    def run(options: Options, args: RemainingArgs): Unit =
-      val startDate = options.startDate.toLocalDate
+      // Dates are Belgian days, whatever the time zone of this system
+      val today = LocalDate.now(EliaCache.BelgianTimeZone)
+      val startDate = options.startDate.fold(today)(_.toLocalDate)
       val endDate = options.endDate.fold(startDate)(_.toLocalDate)
 
+      if options.prices then runPrices(options, startDate, endDate, today)
+      else runElia(options, startDate, endDate, today)
+
+   private def runPrices(options: Options, startDate: LocalDate, endDate: LocalDate, today: LocalDate): Unit =
+      if options.addProductionData then
+         fail("-pr reports prices only, as a separate CSV: it cannot be combined with -ap.")
+      val apiKey = options.apiKey
+         .map(_.trim)
+         .filter(_.nonEmpty)
+         .orElse(DayAheadPrices.apiKeyFromEnvironment)
+         .getOrElse(
+           fail(s"-pr needs an ENTSO-E API key: set the environment variable ${DayAheadPrices.ApiKeyVariable}."))
+      val lastDay = DayAheadPrices.lastPublishedDay(today)
+      if endDate.isAfter(lastDay) then
+         fail(
+           s"Day-ahead prices are published up to tomorrow ($lastDay) at most, the period ends on $endDate. " +
+              "Prices for tomorrow are published around 14:00.")
+
+      DayAheadPrices.fetchPeriod(startDate, endDate, apiKey, options.refreshCache) match {
+         case Success(days) =>
+            println(DayAheadPrices.formatCsv(days, options.noHeader).mkString("\n"))
+         case Failure(EliaData.DayFetchException(date, _: DayAheadPrices.PricesNotPublishedException)) =>
+            fail(
+              s"$date: day-ahead prices have not been published (yet). Prices for tomorrow are published around 14:00.")
+         case Failure(EliaData.DayFetchException(date, reason)) =>
+            fail(s"$date: ${reason.getMessage}")
+         case Failure(reason) =>
+            fail(reason.getMessage)
+      }
+
+   private def runElia(options: Options, startDate: LocalDate, endDate: LocalDate, today: LocalDate): Unit =
       // Elia publishes production data afterwards only; for days after today it only publishes PV and wind forecasts
-      val today = org.joda.time.LocalDate.now(EliaCache.BelgianTimeZone)
       if options.addProductionData && endDate.isAfter(today) then
          System.err.println(
            s"Production data (-ap) is only available up to today ($today), the period ends on $endDate. " +

@@ -48,16 +48,27 @@
   const PARALLELISM = Math.max(1, Number(document.body.dataset.parallelism) || 4);
   const MAX_PERIOD_DAYS = Math.max(1, Number(document.body.dataset.maxPeriodDays) || 31);
   const FORECAST_DAYS = Math.max(0, Number(document.body.dataset.forecastDays) || 0);
+  // Day-ahead prices are available when the server has an ENTSO-E API key
+  const PRICES_ENABLED = document.body.dataset.pricesEnabled === "true";
+  const pricesChecked = () => PRICES_ENABLED && $("prices").checked;
 
   const charts = {};
   let payload = null;
   let multiDay = false; // the payload spans more than one day
+  // Day-ahead prices of the period shown: { start, end, loading, error, days: [{ date, resolutionMinutes, starts, prices } | { date, error }] }
+  let prices = null;
+  // Each load gets a number: results of an earlier load that arrive late are ignored
+  let loadId = 0;
+  // The load whose Elia data is shown; prices that arrive earlier wait for it
+  let renderedId = 0;
 
   // ---------- formatting ----------
   const nf0 = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
   const nf1 = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
   const fmtMW = (v) => (v == null ? "–" : `${nf0.format(v)} MW`);
   const fmtPct = (v) => (v == null ? "–" : `${nf1.format(v)} %`);
+  const nf2 = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const fmtPrice = (v) => (v == null ? "–" : `${nf2.format(v)} EUR/MWh`);
   const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const fmtDate = (ms) => new Date(ms).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
   // A moment in the payload: the time, preceded by the date when the payload spans several days
@@ -292,10 +303,68 @@
       );
     }
 
+    renderPrices(t);
+
     if (multiDay) echarts.connect("period");
     renderTiles(ts);
     renderTable(ts);
     Object.values(charts).forEach((c) => c.resize());
+  }
+
+  /** The prices of the period as intervals { start, end, price } (ms since the epoch), in chronological order */
+  function priceIntervals() {
+    if (!prices?.days) return [];
+    return prices.days
+      .filter((day) => day.starts)
+      .flatMap((day) =>
+        day.starts.map((s, i) => {
+          const start = Date.parse(s);
+          return { start, end: start + day.resolutionMinutes * 60_000, price: day.prices[i] };
+        })
+      );
+  }
+
+  /** Each price holds from its start until the next one: a step line. The last price before a day without prices (or
+   *  the end of the period) gets a closing point at the end of its interval, followed by a gap. */
+  function renderPrices(t) {
+    $("card-prices").hidden = !pricesChecked() || !prices;
+    if ($("card-prices").hidden) return;
+    const c = chart("chart-prices");
+    if (prices.loading) c.showLoading({ text: "Loading day-ahead prices…", color: t.muted, textColor: t.muted, maskColor: "transparent" });
+    else c.hideLoading();
+
+    const intervals = priceIntervals();
+    const data = [];
+    intervals.forEach((iv, i) => {
+      data.push({ value: [iv.start, iv.price], interval: iv });
+      const next = intervals[i + 1];
+      if (!next || next.start !== iv.end) {
+        data.push({ value: [iv.end, iv.price], interval: iv });
+        if (next) data.push({ value: [iv.end, null] });
+      }
+    });
+
+    const option = baseOption(t, { yFormatter: (v) => nf0.format(v), valueFormatter: fmtPrice, legend: false });
+    // The whole period, also when prices are missing for its last days
+    option.xAxis.min = Date.parse(`${prices.start}T00:00:00`);
+    option.xAxis.max = Date.parse(`${addDays(prices.end, 1)}T00:00:00`);
+    // The tooltip names the interval the price applies to
+    option.tooltip.formatter = (params) => {
+      const iv = params.find((p) => p.data?.interval)?.data.interval;
+      if (!iv) return "";
+      return `<div style="color:${t.muted};margin-bottom:4px">${fmtWhen(iv.start)} – ${fmtTime(iv.end)}</div>
+        <b style="font-variant-numeric:tabular-nums">${fmtPrice(iv.price)}</b>`;
+    };
+    // Negative prices occur: the zero line is the baseline
+    option.yAxis.axisLine = { show: false };
+    option.xAxis.axisLine.onZero = true;
+    c.setOption(
+      {
+        ...option,
+        series: [{ ...line("Day-ahead price", data, t.text), step: "end" }],
+      },
+      true
+    );
   }
 
   function renderTiles(ts) {
@@ -343,14 +412,32 @@
       });
     }
 
+    const intervals = pricesChecked() ? priceIntervals() : [];
+    if (intervals.length) {
+      // Average weighted by duration: an hourly price counts as much as four quarter-hourly prices
+      const duration = intervals.reduce((acc, iv) => acc + (iv.end - iv.start), 0);
+      const average = intervals.reduce((acc, iv) => acc + iv.price * (iv.end - iv.start), 0) / duration;
+      const min = intervals.reduce((a, b) => (b.price < a.price ? b : a));
+      const max = intervals.reduce((a, b) => (b.price > a.price ? b : a));
+      tiles.push({
+        label: "Day-ahead price (average)",
+        value: average,
+        unit: "EUR/MWh",
+        detail: `min ${fmtPrice(min.price)} at ${fmtWhen(min.start)} · max ${fmtPrice(max.price)} at ${fmtWhen(max.start)}`,
+      });
+    }
+
     $("tiles").replaceChildren(
-      ...tiles.map(({ label, value, detail }) => {
+      ...tiles.map(({ label, value, unit = "GWh", detail }) => {
         const el = document.createElement("div");
         el.className = "tile";
         el.innerHTML = `<div class="label"></div><div class="value"></div><div class="detail"></div>`;
         el.querySelector(".label").textContent = label;
         el.querySelector(".value").textContent = nf1.format(value);
-        el.querySelector(".value").insertAdjacentHTML("beforeend", '<span class="unit">GWh</span>');
+        const unitEl = document.createElement("span");
+        unitEl.className = "unit";
+        unitEl.textContent = unit;
+        el.querySelector(".value").append(unitEl);
         el.querySelector(".detail").textContent = detail;
         return el;
       })
@@ -372,9 +459,18 @@
       columns.push(["All renewables + nuclear", production.allRenewablesAndNuclear]);
       columns.push(["Fossil gas", production.fossilGas], ["Fossil oil", production.fossilOil]);
     }
-    const head = `<thead><tr><th>${multiDay ? "Date and time" : "Time"}</th>${columns.map(([n]) => `<th>${n} (MW)</th>`).join("")}</tr></thead>`;
+    const intervals = pricesChecked() ? priceIntervals() : [];
+    if (intervals.length) {
+      // The price of the hour or quarter hour each sample falls in
+      const byQuarter = new Map();
+      intervals.forEach((iv) => {
+        for (let q = iv.start; q < iv.end; q += 15 * 60_000) byQuarter.set(q, iv.price);
+      });
+      columns.push(["Day-ahead price", ts.map((t) => byQuarter.get(t) ?? null), "EUR/MWh", nf2]);
+    }
+    const head = `<thead><tr><th>${multiDay ? "Date and time" : "Time"}</th>${columns.map(([n, , unit = "MW"]) => `<th>${n} (${unit})</th>`).join("")}</tr></thead>`;
     const body = ts
-      .map((t, i) => `<tr><td>${fmtWhen(t)}</td>${columns.map(([, c]) => `<td>${c[i] == null ? "–" : nf0.format(c[i])}</td>`).join("")}</tr>`)
+      .map((t, i) => `<tr><td>${fmtWhen(t)}</td>${columns.map(([, c, , nf = nf0]) => `<td>${c[i] == null ? "–" : nf.format(c[i])}</td>`).join("")}</tr>`)
       .join("");
     $("data-table").innerHTML = head + `<tbody>${body}</tbody>`;
   }
@@ -410,6 +506,30 @@
     if (!response.ok) throw new Error(json.error || `${response.status} ${response.statusText}`);
     return json;
   }
+
+  /** Day-ahead prices for the period, per day (days without prices carry an error) */
+  async function fetchPrices(start, end) {
+    const response = await fetch(`/api/prices?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
+    const json = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(json.error || `${response.status} ${response.statusText}`);
+    return json.days;
+  }
+
+  /** Notes about the prices for the status line */
+  function priceNotes() {
+    if (!pricesChecked() || !prices) return [];
+    if (prices.loading) return ["Loading day-ahead prices… (ENTSO-E takes 10 to 20 seconds for days that are not cached)"];
+    if (prices.error) return [`Day-ahead prices: ${prices.error}`];
+    const missing = prices.days.filter((d) => d.error);
+    // Grouped by reason, e.g. all days after tomorrow together
+    const byReason = new Map();
+    missing.forEach((d) => byReason.set(d.error, [...(byReason.get(d.error) ?? []), d.date]));
+    return [...byReason].map(([reason, days]) => `No day-ahead prices for ${dayRanges(days)}: ${reason}`);
+  }
+
+  /** The status line of the last load, kept so that it can be redrawn when the prices arrive */
+  let lastStatus = null;
+  const showStatus = () => lastStatus && setStatus(lastStatus.text, false, [...lastStatus.warnings, ...priceNotes()]);
 
   /** Applies fn to all items, at most `limit` at a time; the results are in the order of the items */
   async function mapWithConcurrency(items, limit, fn) {
@@ -477,7 +597,26 @@
     url.searchParams.set("date", start);
     url.searchParams.set("end", end);
     url.searchParams.set("production", production);
+    if (PRICES_ENABLED) url.searchParams.set("prices", pricesChecked());
     history.replaceState(null, "", url);
+
+    // Prices are retrieved in one request, alongside the Elia days; they are shown when they arrive
+    const id = ++loadId;
+    prices = pricesChecked() ? { start, end, loading: true } : null;
+    lastStatus = null;
+    if (prices) {
+      fetchPrices(start, end)
+        .then((days) => ({ start, end, days }))
+        .catch((e) => ({ start, end, error: e.message }))
+        .then((result) => {
+          if (id !== loadId) return;
+          prices = result;
+          if (renderedId === id) {
+            render();
+            showStatus();
+          }
+        });
+    }
 
     const submit = $("controls").querySelector("button[type=submit]");
     submit.disabled = true;
@@ -506,7 +645,9 @@
         throw new Error(failed.length === 1 ? failed[0].error : `No data for any day of this period (${failed[0].error})`);
       }
 
+      if (id !== loadId) return;
       payload = combine(results);
+      renderedId = id;
       multiDay = days.length > 1;
       render();
       const period = multiDay ? `${fmtLongDate(start)} – ${fmtLongDate(end)}, ${days.length} days` : fmtLongDate(start);
@@ -515,13 +656,14 @@
       const forecastOnly = results
         .filter((r) => r.data && r.data.pv.measured.every((v) => v == null) && r.data.wind.measured.every((v) => v == null))
         .map((r) => r.day);
-      setStatus(
-        `${period} — ${samples} samples` + (forecastOnly.length ? ` · forecast only: ${dayRanges(forecastOnly)}` : ""),
-        false,
-        [...(dateNote ? [dateNote] : []), ...failed.map((r) => `Skipped ${fmtLongDate(r.day)}: ${r.error}`)]
-      );
+      lastStatus = {
+        text: `${period} — ${samples} samples` + (forecastOnly.length ? ` · forecast only: ${dayRanges(forecastOnly)}` : ""),
+        warnings: [...(dateNote ? [dateNote] : []), ...failed.map((r) => `Skipped ${fmtLongDate(r.day)}: ${r.error}`)],
+      };
+      showStatus();
       dateNote = null;
     } catch (e) {
+      if (id !== loadId) return;
       setStatus(e.message, true);
     } finally {
       submit.disabled = false;
@@ -577,6 +719,7 @@
     $("date").value = params.get("date") || isoDay(new Date(yesterday.getTime() - yesterday.getTimezoneOffset() * 60_000));
     $("end-date").value = params.get("end") || $("date").value;
     if (params.has("production")) $("production").checked = params.get("production") === "true";
+    if (PRICES_ENABLED && params.has("prices")) $("prices").checked = params.get("prices") === "true";
     applyDateLimits();
     // Checking production limits the period to today; unchecking it allows forecasts
     $("production").addEventListener("change", applyDateLimits);

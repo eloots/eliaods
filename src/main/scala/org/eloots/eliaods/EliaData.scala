@@ -53,6 +53,16 @@ object EliaData:
        refreshCache: Boolean = false,
        parallelism: Int = DefaultParallelism,
        cache: EliaCache = EliaCache.default): Try[EliaAgregateData] =
+      for {
+         period <- validatePeriod(startDate, endDate)
+         results <- fetchDays(period, parallelism)(day =>
+            fetch(day.toDateTimeAtStartOfDay, region, addProductionData, refreshCache, cache))
+      } yield results.flatMap((_, data) => data).toMap
+
+   /** The days from `startDate` up to and including `endDate`; fails when the end date is before the start date or the
+     * period has more than [[MaxPeriodDays]] days
+     */
+   def validatePeriod(startDate: LocalDate, endDate: LocalDate): Try[Vector[LocalDate]] =
       val period = days(startDate, endDate)
       if period.isEmpty then
          Failure(IllegalArgumentException(s"The end date ($endDate) is before the start date ($startDate)"))
@@ -60,21 +70,22 @@ object EliaData:
          Failure(
            IllegalArgumentException(
              s"A period can have at most $MaxPeriodDays days ($startDate - $endDate has ${period.size})"))
-      else
-         val executor = Executors.newFixedThreadPool(parallelism.max(1).min(period.size))
-         given ExecutionContext = ExecutionContext.fromExecutor(executor)
-         try
-            val results = Await.result(
-              Future.sequence(period.map { day =>
-                 Future(
-                   day -> Try(
-                     fetch(day.toDateTimeAtStartOfDay, region, addProductionData, refreshCache, cache)).flatten)
-              }),
-              Duration.Inf)
-            results
-               .collectFirst { case (day, Failure(reason)) => Failure(DayFetchException(day, reason)) }
-               .getOrElse(Success(results.flatMap((_, data) => data.get).toMap))
-         finally executor.shutdown()
+      else Success(period)
+
+   /** Retrieves the given days with `fetchDay`, up to `parallelism` days at the same time. Fails if any day fails: the
+     * failure is a [[DayFetchException]] naming the first such day.
+     */
+   def fetchDays[A](period: Vector[LocalDate], parallelism: Int)(
+       fetchDay: LocalDate => Try[A]): Try[Vector[(LocalDate, A)]] =
+      val executor = Executors.newFixedThreadPool(parallelism.max(1).min(period.size.max(1)))
+      given ExecutionContext = ExecutionContext.fromExecutor(executor)
+      try
+         val results =
+            Await.result(Future.sequence(period.map(day => Future(day -> Try(fetchDay(day)).flatten))), Duration.Inf)
+         results
+            .collectFirst { case (day, Failure(reason)) => Failure(DayFetchException(day, reason)) }
+            .getOrElse(Success(results.map((day, result) => day -> result.get)))
+      finally executor.shutdown()
 
    /** The data for the day of `startDate`: from the cache if that day was retrieved before, otherwise from Elia.
      *

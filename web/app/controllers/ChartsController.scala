@@ -11,16 +11,24 @@ import play.api.libs.json.*
 import play.api.mvc.*
 
 import org.eloots.eliaods.*
-import services.EliaExecutionContext
+import services.{EliaExecutionContext, EntsoeExecutionContext}
 
 @Singleton
-class ChartsController @Inject() (cc: ControllerComponents, eliaEc: EliaExecutionContext, config: Configuration)
+class ChartsController @Inject() (
+    cc: ControllerComponents,
+    eliaEc: EliaExecutionContext,
+    entsoeEc: EntsoeExecutionContext,
+    config: Configuration)
     extends AbstractController(cc)
     with Logging:
 
    def index: Action[AnyContent] = Action { implicit request =>
-      Ok(views.html.index(parallelism, maxPeriodDays, forecastDays))
+      Ok(views.html.index(parallelism, maxPeriodDays, forecastDays, pricesEnabled = entsoeApiKey.isDefined))
    }
+
+   /** ENTSO-E API key: without it, there are no day-ahead prices */
+   private val entsoeApiKey: Option[String] =
+      config.getOptional[String]("eliaods.entsoe-api-key").map(_.trim).filter(_.nonEmpty)
 
    /** Number of days of a period the web page retrieves in parallel */
    private val parallelism = config.get[Int]("eliaods.parallelism").max(1)
@@ -59,6 +67,61 @@ class ChartsController @Inject() (cc: ControllerComponents, eliaEc: EliaExecutio
                      BadGateway(Json.obj("error" -> s"Retrieving data from Elia failed: ${e.getMessage}"))
             }(using eliaEc)
    }
+
+   /** Day-ahead prices for the days from `start` up to and including `end` (yyyy-MM-dd), per day: its prices or why
+     * they are not available. Days after tomorrow are not requested: their prices cannot have been published yet.
+     */
+   def prices(start: String, end: String, refresh: Boolean): Action[AnyContent] = Action.async {
+      (Try(LocalDate.parse(start)), Try(LocalDate.parse(end)), entsoeApiKey) match
+         case (Failure(_), _, _) | (_, Failure(_), _) =>
+            Future.successful(BadRequest(Json.obj("error" -> s"Invalid period '$start' - '$end', expected yyyy-MM-dd")))
+         case (_, _, None) =>
+            Future.successful(ServiceUnavailable(Json.obj("error" -> "No ENTSO-E API key configured")))
+         case (Success(startDate), Success(endDate), Some(apiKey)) =>
+            Future {
+               val lastDay = DayAheadPrices.lastPublishedDay()
+               val requested =
+                  if startDate.isAfter(lastDay) then EliaData.validatePeriod(startDate, endDate).map(_ => Vector.empty)
+                  else
+                     val requestedEnd = if endDate.isAfter(lastDay) then lastDay else endDate
+                     EliaData
+                        .validatePeriod(startDate, endDate)
+                        .flatMap(_ => DayAheadPrices.fetchPeriodPerDay(startDate, requestedEnd, apiKey, refresh))
+               requested.map { days =>
+                  days ++ EliaData
+                     .days(days.lastOption.fold(startDate)(_._1.plusDays(1)), endDate)
+                     .map(day => day -> Failure(DayAheadPrices.PricesNotPublishedException(day)))
+               } match
+                  case Success(days) =>
+                     Ok(Json.obj("days" -> days.map((day, prices) => PricesJson(day, prices))))
+                  case Failure(e: IllegalArgumentException) =>
+                     BadRequest(Json.obj("error" -> e.getMessage))
+                  case Failure(e) =>
+                     // The message never contains the API key
+                     logger.error(s"Retrieving day-ahead prices for $start - $end failed: ${e.getMessage}")
+                     BadGateway(
+                       Json.obj("error" -> s"Retrieving day-ahead prices from ENTSO-E failed: ${e.getMessage}"))
+            }(using entsoeEc)
+   }
+
+/** One day of day-ahead prices: the start of each price's period (UTC) and the prices in EUR/MWh, or why the prices are
+  * not available
+  */
+object PricesJson:
+
+   def apply(date: LocalDate, prices: Try[DayAheadPrices.DayPrices]): JsValue = prices match
+      case Success(day) =>
+         Json.obj(
+           "date" -> date.toString,
+           "resolutionMinutes" -> day.resolutionMinutes,
+           "starts" -> day.prices.map((ts, _) => IsoNoMillis.print(ts)),
+           "prices" -> day.prices.map((_, price) => price))
+      case Failure(_: DayAheadPrices.PricesNotPublishedException) =>
+         Json.obj(
+           "date" -> date.toString,
+           "error" -> "Not published (yet): prices for tomorrow are published around 14:00")
+      case Failure(e) =>
+         Json.obj("date" -> date.toString, "error" -> e.getMessage)
 
 /** Column oriented JSON: one array of timestamps and one array of values per series, all of equal length. Values that
   * are not available (e.g. gaps in Elia's production data) are null.
