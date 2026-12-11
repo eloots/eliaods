@@ -6,6 +6,25 @@
 
   const $ = (id) => document.getElementById(id);
   const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  // A fill of the given colour with diagonal stripes of the surface colour, as an ECharts pattern
+  const hatch = (color, stripe) => {
+    const size = 8;
+    const canvas = document.createElement("canvas");
+    canvas.width = canvas.height = size;
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = color;
+    ctx.fillRect(0, 0, size, size);
+    ctx.strokeStyle = stripe;
+    ctx.lineWidth = 2;
+    // the corner segments continue the stripe across neighbouring tiles
+    for (const offset of [-size, 0, size]) {
+      ctx.beginPath();
+      ctx.moveTo(offset, size);
+      ctx.lineTo(offset + size, 0);
+      ctx.stroke();
+    }
+    return { image: canvas, repeat: "repeat" };
+  };
 
   // Colour follows the entity: PV is always series-1, wind series-2, PV + wind the primary ink.
   // The production stack (bottom to top) and its colour assignment were validated for
@@ -18,7 +37,9 @@
     { name: "Other (incl. run-of-river hydro)", color: "--series-8", fields: ["other", "hydroRunOfRiver"] },
     { name: "Biomass & waste",  color: "--series-7", fields: ["biomass", "waste"] },
     { name: "Fossil (gas, oil)", color: "--series-5", fields: ["fossilGas", "fossilOil"] },
-    { name: "Storage (pumped hydro, batteries)", color: "--series-6", fields: ["hydroPumpedStorage", "energyStorage"] },
+    // Both kinds of storage share the storage colour (the palette has 8 validated hues); batteries are hatched
+    { name: "Pumped hydro storage", color: "--series-6", fields: ["hydroPumpedStorage"] },
+    { name: "Battery storage", color: "--series-6", fields: ["energyStorage"], hatched: true },
   ];
   const ALL_PRODUCTION_FIELDS = PRODUCTION_GROUPS.flatMap((g) => g.fields);
   const FOSSIL_FIELDS = ["fossilGas", "fossilOil"];
@@ -236,7 +257,16 @@
 
       // Filled areas: a filled legend icon (their outline is the surface colour)
       const productionOption = baseOption(t, mwOpts);
-      productionOption.legend = { ...productionOption.legend, icon: "roundRect", itemWidth: 14, itemHeight: 4, itemStyle: {} };
+      // Tall enough icons to show the hatching of a hatched group
+      const areaFill = (g) => (g.hatched ? hatch(cssVar(g.color), t.surface) : cssVar(g.color));
+      productionOption.legend = {
+        ...productionOption.legend,
+        icon: "roundRect",
+        itemWidth: 14,
+        itemHeight: 10,
+        itemStyle: {},
+        data: PRODUCTION_GROUPS.map((g) => ({ name: g.name, itemStyle: { color: areaFill(g) } })),
+      };
       chart("chart-production").setOption(
         {
           ...productionOption,
@@ -252,7 +282,7 @@
               symbolSize: 8,
               // a thin surface-coloured edge separates adjacent fills
               lineStyle: { width: 1, color: t.surface },
-              areaStyle: { color, opacity: 1 },
+              areaStyle: { color: areaFill(g), opacity: 1 },
               itemStyle: { color },
               emphasis: { focus: "series" },
             };
