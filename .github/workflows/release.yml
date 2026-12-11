@@ -37,6 +37,10 @@ jobs:
           java-version: '25'
           cache: 'sbt'
           verify-signature: false
+      # sbt/setup-sbt unpacks sbt with unzip, which Git Bash on the Windows runner doesn't have
+      - name: Install unzip
+        if: runner.os == 'Windows'
+        run: choco install unzip --no-progress -y
       - uses: sbt/setup-sbt@v1
       - run: java --version
 
