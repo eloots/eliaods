@@ -304,6 +304,7 @@
     }
 
     renderPrices(t);
+    renderPriceStats(t);
 
     if (multiDay) echarts.connect("period");
     renderTiles(ts);
@@ -362,6 +363,123 @@
       {
         ...option,
         series: [{ ...line("Day-ahead price", data, t.text), step: "end" }],
+      },
+      true
+    );
+  }
+
+  /** Minimum, maximum, average and median price of each day of the period; null for a day without prices. Within a
+   *  day all prices have the same duration, so the plain average is the average over time. */
+  function dailyPriceStats() {
+    return daysOf(prices.start, prices.end).map((date) => {
+      const day = prices.days?.find((d) => d.date === date);
+      if (!day?.prices?.length) return { date, stats: null };
+      const values = day.prices;
+      const sorted = [...values].sort((a, b) => a - b);
+      const mid = Math.floor(sorted.length / 2);
+      const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
+      const average = values.reduce((a, b) => a + b, 0) / values.length;
+      return { date, stats: { min: sorted[0], max: sorted[sorted.length - 1], average, median } };
+    });
+  }
+
+  /** Per day: a range bar from minimum to maximum, a filled circle for the average and a hollow diamond for the median.
+   *  Shape, not colour, tells average and median apart; days without prices keep their place on the axis. */
+  function renderPriceStats(t) {
+    $("card-price-stats").hidden = $("card-prices").hidden;
+    if ($("card-price-stats").hidden) return;
+    const c = chart("chart-price-stats");
+    // A category axis per day: not zoomed together with the time axes of the other charts
+    c.group = "";
+    if (prices.loading) c.showLoading({ text: "Loading day-ahead prices…", color: t.muted, textColor: t.muted, maskColor: "transparent" });
+    else c.hideLoading();
+
+    const days = prices.days ? dailyPriceStats() : [];
+    const labels = days.map((d) => fmtDate(Date.parse(`${d.date}T00:00:00`)));
+    const value = (key) => days.map((d) => (d.stats ? d.stats[key] : null));
+    const rangeColor = t.muted;
+    const RANGE_OPACITY = 0.45;
+
+    const option = baseOption(t, { yFormatter: (v) => nf0.format(v), valueFormatter: fmtPrice });
+    delete option.dataZoom;
+    option.grid.bottom = 8;
+    option.xAxis = {
+      type: "category",
+      data: labels,
+      axisLine: { lineStyle: { color: t.baseline } },
+      axisTick: { show: false },
+      axisLabel: { color: t.muted, hideOverlap: true },
+    };
+    // Legend icons as drawn in the chart: a light range bar, a filled circle and a hollow diamond
+    option.legend = {
+      ...option.legend,
+      itemWidth: 12,
+      itemHeight: 12,
+      itemStyle: undefined,
+      data: [
+        { name: "Minimum – maximum", icon: "roundRect", itemStyle: { color: rangeColor, opacity: RANGE_OPACITY } },
+        { name: "Average", icon: "circle", itemStyle: { color: t.text, borderWidth: 0 } },
+        { name: "Median", icon: "diamond", itemStyle: { color: t.surface, borderColor: t.text, borderWidth: 2 } },
+      ],
+    };
+    option.tooltip = {
+      trigger: "axis",
+      axisPointer: { type: "shadow", shadowStyle: { color: t.grid, opacity: 0.4 } },
+      backgroundColor: t.surface,
+      borderColor: t.grid,
+      textStyle: { color: t.text, fontSize: 12 },
+      formatter: (params) => {
+        const d = days[params[0].dataIndex];
+        const head = `<div style="color:${t.muted};margin-bottom:4px">${fmtLongDate(d.date)}</div>`;
+        if (!d.stats) return `${head}No prices`;
+        const row = (label, v) => `<div style="display:flex;gap:12px;justify-content:space-between">
+            <span>${label}</span><b style="font-variant-numeric:tabular-nums">${fmtPrice(v)}</b></div>`;
+        return head + row("Maximum", d.stats.max) + row("Average", d.stats.average) + row("Median", d.stats.median) + row("Minimum", d.stats.min);
+      },
+    };
+    c.setOption(
+      {
+        ...option,
+        series: [
+          {
+            // A thick rounded line from minimum to maximum, drawn per day
+            name: "Minimum – maximum",
+            type: "custom",
+            data: days.map((d, i) => (d.stats ? [i, d.stats.min, d.stats.max] : [i, null, null])),
+            encode: { x: 0, y: [1, 2] },
+            renderItem: (params, api) => {
+              if (api.value(1) == null || Number.isNaN(api.value(1))) return null;
+              const low = api.coord([api.value(0), api.value(1)]);
+              const high = api.coord([api.value(0), api.value(2)]);
+              const width = Math.max(4, Math.min(14, api.size([1, 0])[0] * 0.35));
+              return {
+                type: "line",
+                shape: { x1: low[0], y1: low[1], x2: high[0], y2: high[1] },
+                style: { stroke: rangeColor, lineWidth: width, lineCap: "round", opacity: RANGE_OPACITY },
+              };
+            },
+            itemStyle: { color: rangeColor },
+            z: 1,
+          },
+          {
+            name: "Average",
+            type: "scatter",
+            data: value("average"),
+            symbol: "circle",
+            symbolSize: 10,
+            itemStyle: { color: t.text, borderColor: t.surface, borderWidth: 2 },
+            z: 3,
+          },
+          {
+            name: "Median",
+            type: "scatter",
+            data: value("median"),
+            symbol: "diamond",
+            symbolSize: 12,
+            itemStyle: { color: t.surface, borderColor: t.text, borderWidth: 2 },
+            z: 2,
+          },
+        ],
       },
       true
     );
