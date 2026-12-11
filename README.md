@@ -19,6 +19,36 @@ A period is retrieved day by day, so cached days are reused; by default 4 days a
 (`-par 1` retrieves one day at a time). If the data of a day cannot be retrieved, the command fails and
 names that day.
 
+### Day-ahead prices
+
+`-pr` prints the EPEX SPOT day-ahead prices for the Belgian bidding zone instead, from the
+[ENTSO-E Transparency Platform](https://transparency.entsoe.eu), as a separate CSV:
+
+```
+eliaods -pr -sd 20250928 -ed 20251001
+DateTime;DateTime UTC;Day-ahead price (EUR/MWh)
+2025-09-28 00:00;2025-09-27T22:00:00Z;87.61
+...
+```
+
+Each price applies from its time until the next one: prices are hourly up to 29 September 2025 and per
+quarter of an hour from 30 September 2025, and are printed at that resolution. The first column is Belgian
+time, the second UTC.
+
+`-pr` needs an ENTSO-E API key (security token, requested from your ENTSO-E account): set the environment
+variable `ENTSOE_API_KEY`, preferably from a file only you can read, e.g. in `~/.zshrc`:
+
+```
+[ -f ~/.config/entsoe/env ] && source ~/.config/entsoe/env
+```
+
+where `~/.config/entsoe/env` (`chmod 600`) contains `export ENTSOE_API_KEY=...`. `-ak` passes a key on the
+command line instead, but it then ends up in the shell history.
+
+Prices for tomorrow are published around 14:00; the period can end tomorrow at most. ENTSO-E takes 10 to 20
+seconds per request, whatever its length, so all days of a period that are not cached are retrieved in a
+single request. `-pr` cannot be combined with `-ap`.
+
 ### Cache
 
 Data of days that ended at least a day ago (Belgian time) and are complete (a PV and wind sample for every quarter
@@ -32,7 +62,9 @@ which is stored in the platform's cache directory:
 | macOS    | `~/Library/Caches/org.eloots.eliaods`     |
 | Windows  | `%LOCALAPPDATA%\eloots\eliaods\cache`      |
 
-Each day is a JSON file in `v2/<region>/<yyyy-MM-dd>.json`.
+Each day is a JSON file in `v2/<region>/<yyyy-MM-dd>.json`. Day-ahead prices are cached separately, in
+`prices-v1/BE/<yyyy-MM-dd>.json`, as soon as a day is complete (published prices do not change), so also
+tomorrow's.
 Elia may revise published data; to retrieve a day again and update the cache, use `-rc` on the command line
 or add `refresh=true` to the web API request. Deleting the directory clears the cache.
 
@@ -63,7 +95,7 @@ sbt web/run
 ```
 
 and browse to <http://localhost:9000>. The period (from/to, at most 31 days) and production toggle are kept
-in the URL (e.g. `/?date=2026-11-24&end=2026-11-30&production=true`), so a view can be bookmarked.
+in the URL (e.g. `/?date=2026-11-24&end=2026-11-30&production=true&prices=true`), so a view can be bookmarked.
 
 The page retrieves a period day by day; a day that cannot be retrieved is skipped with a warning and shown as
 a gap. The number of days retrieved in parallel and the maximum period length are set in
@@ -75,7 +107,16 @@ Without production data, the page can also show days in the future (forecasts on
 `eliaods.forecast-days` (default 7) days after today. A day for which Elia has no wind forecast yet is
 skipped with a warning.
 
-The data is also available as JSON: `GET /api/day?date=yyyy-MM-dd&production=true|false`.
+Day-ahead prices are shown when the server has an ENTSO-E API key: start it with the environment variable
+`ENTSOE_API_KEY` set (configuration key `eliaods.entsoe-api-key`; never put the key in the file). They
+appear in their own chart (a step line: each price holds for its hour or quarter of an hour), a tile with the
+average (weighted by duration), minimum and maximum, and a column in the data table. The prices of a period are
+retrieved in one request, alongside the Elia data, and shown when they arrive; ENTSO-E requests run on their own
+thread pool (`entsoe-dispatcher`), so they never hold up the Elia requests. Days without prices (e.g. after
+tomorrow) are named in the status line.
+
+The data is also available as JSON: `GET /api/day?date=yyyy-MM-dd&production=true|false` and
+`GET /api/prices?start=yyyy-MM-dd&end=yyyy-MM-dd`.
 
 For production use: `sbt web/stage`, then run `web/target/universal/stage/bin/eliaods-web` with the
 environment variable `APPLICATION_SECRET` set (at least 32 bytes, e.g. `openssl rand -base64 48`).
