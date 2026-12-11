@@ -88,17 +88,15 @@ jobs:
       - uses: sbt/setup-sbt@v1
 
       # A zip with start scripts for Unix and Windows (bin/eliaods-web, bin/eliaods-web.bat) and the jars: runs on any
-      # Java 25. Named after the tag.
+      # Java 25. Named after the version, which comes from the tag (v0.3.0 gives eliaods-web-0.3.0.zip).
       - name: Package the web application
         shell: bash
-        run: |
-          sbt web/dist
-          mv web/target/universal/eliaods-web-*.zip "eliaods-web-${{ github.ref_name }}.zip"
+        run: sbt web/dist
 
       - uses: actions/upload-artifact@v7
         with:
           name: eliaods-web
-          path: eliaods-web-${{ github.ref_name }}.zip
+          path: web/target/universal/eliaods-web-*.zip
           if-no-files-found: error
           retention-days: 1
 

@@ -1,5 +1,10 @@
 val scala3Version = "3.8.4"
 
+// The version comes from the git tag (sbt-dynver, part of sbt-ci-release): v0.3.0 gives 0.3.0; commits after a tag, or
+// uncommitted changes, give a snapshot such as 0.3.0-2-5923f05c-SNAPSHOT. "-" instead of dynver's default "+" keeps
+// the version usable in file names (the web application's zip).
+ThisBuild / dynverSeparator := "-"
+
 import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageJvm
 import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageOptions
 import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageVersion
@@ -11,7 +16,6 @@ lazy val root = project
    .enablePlugins(NativeImagePlugin)
    .settings(
      name := "eliaods",
-     version := "0.1.0-SNAPSHOT",
 
      Global / onChangedBuildSource := ReloadOnSourceChanges,
 
@@ -50,7 +54,6 @@ lazy val web = project
    .dependsOn(root)
    .settings(
      name := "eliaods-web",
-     version := "0.1.0-SNAPSHOT",
      scalaVersion := scala3Version,
      libraryDependencies ++= Seq(
        guice,
