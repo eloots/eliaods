@@ -1,11 +1,15 @@
 @(parallelism: Int, maxPeriodDays: Int, forecastDays: Int, pricesEnabled: Boolean)
 
+@* The heading and tab title mention pricing when prices can be shown; charts.js keeps them in step with the page *@
+@heading(withPrices: Boolean) = @{ if withPrices then "Belgian electricity generation and pricing" else "Belgian electricity generation" }
+@pageTitle(withPrices: Boolean) = @{ heading(withPrices) + (if withPrices then " — Elia and ENTSO-E open data" else " — Elia open data") }
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Belgian electricity generation — Elia open data</title>
+  <title>@pageTitle(pricesEnabled)</title>
   <link rel="stylesheet" href="@routes.Assets.versioned("stylesheets/charts.css")">
   <script src="@routes.Assets.versioned("lib/echarts/dist/echarts.min.js")" defer></script>
   <script src="@routes.Assets.versioned("javascripts/charts.js")" defer></script>
@@ -23,7 +27,7 @@
   <main class="viz-root">
     <header class="page-header">
       <div>
-        <h1>Belgian electricity generation</h1>
+        <h1 id="page-heading">@heading(pricesEnabled)</h1>
         <p class="subtitle">Photovoltaic, wind and production per fuel type from the Elia open data platform, per 15 minutes.</p>
       </div>
       <form id="controls" class="controls">

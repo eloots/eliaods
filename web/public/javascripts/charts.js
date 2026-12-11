@@ -767,6 +767,7 @@
       payload = combine(results);
       renderedId = id;
       showPeriod(start, end);
+      showHeading(prices != null);
       multiDay = days.length > 1;
       render();
       const period = multiDay ? `${fmtLongDate(start)} – ${fmtLongDate(end)}, ${days.length} days` : fmtLongDate(start);
@@ -816,6 +817,13 @@
     const sameYear = start.slice(0, 4) === end.slice(0, 4);
     const short = { weekday: "short", day: "numeric", month: "short" };
     return `${date(start, sameYear ? short : { ...short, year: "numeric" })} – ${date(end, { ...short, year: "numeric" })}`;
+  }
+
+  /** The heading and tab title mention pricing when the page shows prices */
+  function showHeading(withPrices) {
+    const heading = withPrices ? "Belgian electricity generation and pricing" : "Belgian electricity generation";
+    $("page-heading").textContent = heading;
+    document.title = `${heading} — ${withPrices ? "Elia and ENTSO-E open data" : "Elia open data"}`;
   }
 
   /** Shows the period after each chart's title and in the compact bar */
