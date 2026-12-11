@@ -1,11 +1,16 @@
-## sbt project compiled with Scala 3
+## Accessing electricity production statistics & pricing data
 
 ### Usage
 
-This is a normal sbt project. You can compile code with `sbt compile`, run it with `sbt run`, and `sbt console` will start a Scala 3 REPL.
+The `eliaods` CLI application allows one to
 
-For more information on the sbt-dotty plugin, see the
-[scala3-example-project](https://github.com/scala/scala3-example-project/blob/main/README.md).
+- Retrieve Wind, Photovoltaic energy production data from Elia's Opendata datasets.
+- Retrieve production data for other electricity generation data (Nuclear, Battery Storage, Hydro, ...) from Elia's Opendata datasets.
+- Retrieve EPEX/SPOT electricity pricing data from the ENTSO-E website.
+
+After retrieval of the data for a given time period, the retrieved data is cached on disk for periods during which the data is static. Subsequent queries for which the data is cached will be fast as no online retrieval is required.
+
+The repo also contains a web application that allows easy querying and presentation of the relevant production and pricing information in various charts.
 
 ### Periods
 
