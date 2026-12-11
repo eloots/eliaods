@@ -21,6 +21,12 @@ val outputDateTimeFmt: DateTimeFormatter =
 def measuredValue(in: Value): Double =
    if in.isNull then Double.NaN else in.num
 
+/** A PV measurement: like [[measuredValue]], except that a quarter hour of the night that has ended is 0, as PV panels
+  * produce nothing then. Elia's history has unpublished measurements at night (e.g. 23:45 on 2024-10-15).
+  */
+def measuredPVValue(in: Value, start: DateTime, now: DateTime = DateTime.now()): Double =
+   if in.isNull && !start.plusMinutes(15).isAfter(now) && SolarDay.isNight(start) then 0.0 else measuredValue(in)
+
 def realtimeValue(in: Value): Double =
    if in.isNull then 0 else in.num
 
@@ -67,7 +73,7 @@ object QueriesPV:
          dataPV: EliaPVData = (for {
             row <- responsePVJson("results").arr
             sampleDateTime = DateTime.parse(row("datetime").str)
-            measured = measuredValue(row(measuredPVField))
+            measured = measuredPVValue(row(measuredPVField), sampleDateTime)
             monitoredCapacity = row("monitoredcapacity").num
             mostRecentForecast = row("mostrecentforecast").num
          } yield sampleDateTime -> (

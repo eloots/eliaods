@@ -42,8 +42,10 @@ Elia publishes forecasts before measurements: for the rest of today, and for day
 days ahead, wind about 6 days ahead), only forecasts are available. Measurements that have not been published
 are reported as `nan` in the CSV output (`-sd` can be a future date; with `-ap` such a day fails, as there is
 no production data). Elia's history also has measurements that were never published (e.g. PV at 23:45 on
-2024-10-15); these are reported as `nan` as well. A day with missing measurements is cached only once it is more
-than 7 days old: by then, a missing measurement is a permanent gap.
+2024-10-15). A missing PV measurement of a quarter hour at night that has ended is reported as 0, as PV panels
+produce nothing then; night is taken as starting an hour after sunset and ending an hour before sunrise in
+Belgium. Other missing measurements are reported as `nan`. A day with such measurements is cached only once it is
+more than 7 days old: by then, a missing measurement is a permanent gap.
 
 ### Gaps in production data
 
