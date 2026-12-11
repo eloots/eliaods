@@ -11,6 +11,15 @@
   <script src="@routes.Assets.versioned("javascripts/charts.js")" defer></script>
 </head>
 <body data-parallelism="@parallelism" data-max-period-days="@maxPeriodDays" data-forecast-days="@forecastDays" data-prices-enabled="@pricesEnabled">
+  <!-- Shown once the options at the top have scrolled out of view: the period shown, moving it, and the way back -->
+  <div id="sticky-bar" class="sticky-bar" inert>
+    <div class="sticky-inner">
+      <button type="button" id="sticky-prev" class="button small" aria-label="Previous period">‹</button>
+      <span id="sticky-period" class="sticky-period"></span>
+      <button type="button" id="sticky-next" class="button small" aria-label="Next period">›</button>
+      <button type="button" id="sticky-top" class="button small sticky-top">Options ↑</button>
+    </div>
+  </div>
   <main class="viz-root">
     <header class="page-header">
       <div>
@@ -48,45 +57,45 @@
 
     <section class="grid">
       <figure class="card">
-        <figcaption><h2>Photovoltaic</h2><p>Measured vs most recent forecast, MW</p></figcaption>
+        <figcaption><h2>Photovoltaic<span class="period"></span></h2><p>Measured vs most recent forecast, MW</p></figcaption>
         <div id="chart-pv" class="chart"></div>
       </figure>
       <figure class="card">
-        <figcaption><h2>Wind (onshore + offshore)</h2><p>Measured vs most recent forecast, MW</p></figcaption>
+        <figcaption><h2>Wind (onshore + offshore)<span class="period"></span></h2><p>Measured vs most recent forecast, MW</p></figcaption>
         <div id="chart-wind" class="chart"></div>
       </figure>
       <figure class="card">
-        <figcaption><h2>Photovoltaic + wind</h2><p>Measured vs most recent forecast, MW</p></figcaption>
+        <figcaption><h2>Photovoltaic + wind<span class="period"></span></h2><p>Measured vs most recent forecast, MW</p></figcaption>
         <div id="chart-agregate" class="chart"></div>
       </figure>
       <figure class="card">
-        <figcaption><h2>Load factor</h2><p>Measured output as % of monitored capacity</p></figcaption>
+        <figcaption><h2>Load factor<span class="period"></span></h2><p>Measured output as % of monitored capacity</p></figcaption>
         <div id="chart-loadfactor" class="chart"></div>
       </figure>
       <figure id="card-renewables-nuclear" class="card" hidden>
-        <figcaption><h2>All renewables + nuclear</h2><p>Renewables (incl. storage) plus nuclear vs fossil and total production, MW</p></figcaption>
+        <figcaption><h2>All renewables + nuclear<span class="period"></span></h2><p>Renewables (incl. storage) plus nuclear vs fossil and total production, MW</p></figcaption>
         <div id="chart-renewables-nuclear" class="chart"></div>
       </figure>
       <figure id="card-fossil" class="card" hidden>
-        <figcaption><h2>Fossil gas and oil</h2><p>Generated power, MW</p></figcaption>
+        <figcaption><h2>Fossil gas and oil<span class="period"></span></h2><p>Generated power, MW</p></figcaption>
         <div id="chart-fossil" class="chart"></div>
       </figure>
       <figure id="card-prices" class="card" hidden>
-        <figcaption><h2>Day-ahead price</h2><p>EPEX SPOT, Belgian bidding zone, EUR/MWh. Each price applies to its hour (up to 29 September 2025) or quarter hour.</p></figcaption>
+        <figcaption><h2>Day-ahead price<span class="period"></span></h2><p>EPEX SPOT, Belgian bidding zone, EUR/MWh. Each price applies to its hour (up to 29 September 2025) or quarter hour.</p></figcaption>
         <div id="chart-prices" class="chart"></div>
       </figure>
       <figure id="card-price-stats" class="card" hidden>
-        <figcaption><h2>Daily price statistics</h2><p>Range (minimum to maximum), average and median day-ahead price per day, EUR/MWh</p></figcaption>
+        <figcaption><h2>Daily price statistics<span class="period"></span></h2><p>Range (minimum to maximum), average and median day-ahead price per day, EUR/MWh</p></figcaption>
         <div id="chart-price-stats" class="chart"></div>
       </figure>
       <figure id="card-production" class="card wide" hidden>
-        <figcaption><h2>Production mix</h2><p>Generated power by fuel type, stacked, MW. Storage shows discharging only: Elia does not publish charging.</p></figcaption>
+        <figcaption><h2>Production mix<span class="period"></span></h2><p>Generated power by fuel type, stacked, MW. Storage shows discharging only: Elia does not publish charging.</p></figcaption>
         <div id="chart-production" class="chart tall"></div>
       </figure>
     </section>
 
     <details class="card table-card">
-      <summary>Data table</summary>
+      <summary>Data table<span class="period"></span></summary>
       <div class="table-scroll"><table id="data-table"></table></div>
     </details>
 
