@@ -732,8 +732,16 @@
     if (days.length > MAX_PERIOD_DAYS) return setStatus(`A period can have at most ${MAX_PERIOD_DAYS} days (this one has ${days.length})`, true);
 
     const url = new URL(window.location.href);
-    url.searchParams.set("date", start);
-    url.searchParams.set("end", end);
+    // The preset is kept as such, so a bookmark always opens the days around the current day
+    if (aroundToday) {
+      url.searchParams.set("view", "today");
+      url.searchParams.delete("date");
+      url.searchParams.delete("end");
+    } else {
+      url.searchParams.delete("view");
+      url.searchParams.set("date", start);
+      url.searchParams.set("end", end);
+    }
     url.searchParams.set("production", production);
     if (PRICES_ENABLED) url.searchParams.set("prices", pricesChecked());
     history.replaceState(null, "", url);
@@ -827,6 +835,7 @@
       $("end-date").value = max;
       if ($("date").value > max) $("date").value = max;
       dateNote = "Production data is only available up to today: the period was moved to end today";
+      aroundToday = false;
     }
   }
 
@@ -881,8 +890,27 @@
     return ranges.map(([a, b]) => (a === b ? fmt(a) : `${fmt(a)} – ${fmt(b)}`)).join(", ");
   }
 
+  /** Days before and after today shown by the -3d/+4d preset */
+  const AROUND_TODAY = { before: 3, after: 4 };
+  /** The period is the preset around today (until the dates are changed) */
+  let aroundToday = false;
+
+  /** Sets the period from 3 days ago to 4 days ahead. Production data only exists up to today, so it is switched off;
+   *  the days ahead show forecasts (and prices up to tomorrow). */
+  function setAroundToday() {
+    if ($("production").checked) {
+      $("production").checked = false;
+      dateNote = "Production data is only available up to today: switched off to show forecasts for the coming days";
+    }
+    applyDateLimits();
+    $("date").value = addDays(today(), -AROUND_TODAY.before);
+    $("end-date").value = addDays(today(), AROUND_TODAY.after);
+    aroundToday = true;
+  }
+
   /** Moves the period by its own length, backwards (-1) or forwards (1) */
   function shiftPeriod(direction) {
+    aroundToday = false;
     const start = $("date").value;
     const end = $("end-date").value || start;
     const length = daysOf(start, end).length || 1;
@@ -905,6 +933,7 @@
    *  its days as much as possible. A period ending on the last day of a month ends on the last day of the target month,
    *  so a whole month stays a whole month. The period is shortened if it would exceed the maximum length. */
   function shiftPeriodMonths(months) {
+    aroundToday = false;
     const start = $("date").value;
     const end = $("end-date").value < start ? start : $("end-date").value || start;
     const endIsMonthEnd = addDays(end, 1).endsWith("-01");
@@ -924,13 +953,20 @@
     $("end-date").value = params.get("end") || $("date").value;
     if (params.has("production")) $("production").checked = params.get("production") === "true";
     if (PRICES_ENABLED && params.has("prices")) $("prices").checked = params.get("prices") === "true";
-    applyDateLimits();
+    if (params.get("view") === "today") setAroundToday();
+    else applyDateLimits();
     // Checking production limits the period to today; unchecking it allows forecasts
     $("production").addEventListener("change", applyDateLimits);
 
     // Moving the start date past the end date moves the end date along, keeping a valid period
     $("date").addEventListener("change", () => {
+      aroundToday = false;
       if ($("end-date").value < $("date").value) $("end-date").value = $("date").value;
+    });
+    $("end-date").addEventListener("change", () => (aroundToday = false));
+    $("around-today").addEventListener("click", () => {
+      setAroundToday();
+      load();
     });
     $("controls").addEventListener("submit", (e) => {
       e.preventDefault();
