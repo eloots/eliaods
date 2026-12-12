@@ -368,23 +368,37 @@
     );
   }
 
-  /** Minimum, maximum, average and median price of each day of the period; null for a day without prices. Within a
-   *  day all prices have the same duration, so the plain average is the average over time. */
+  /** The p-quantile (0..1) of ascending values, interpolated linearly between neighbours (as Excel's PERCENTILE.INC):
+   *  0.5 gives the usual median. */
+  function quantile(sorted, p) {
+    const pos = (sorted.length - 1) * p;
+    const below = Math.floor(pos);
+    const above = Math.ceil(pos);
+    return sorted[below] + (sorted[above] - sorted[below]) * (pos - below);
+  }
+
+  /** Minimum, 20th percentile, median, 80th percentile and maximum price of each day of the period; null for a day
+   *  without prices. Within a day all prices have the same duration, so every price counts the same. */
   function dailyPriceStats() {
     return daysOf(prices.start, prices.end).map((date) => {
       const day = prices.days?.find((d) => d.date === date);
       if (!day?.prices?.length) return { date, stats: null };
-      const values = day.prices;
-      const sorted = [...values].sort((a, b) => a - b);
-      const mid = Math.floor(sorted.length / 2);
-      const median = sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-      const average = values.reduce((a, b) => a + b, 0) / values.length;
-      return { date, stats: { min: sorted[0], max: sorted[sorted.length - 1], average, median } };
+      const sorted = [...day.prices].sort((a, b) => a - b);
+      return {
+        date,
+        stats: {
+          min: sorted[0],
+          p20: quantile(sorted, 0.2),
+          median: quantile(sorted, 0.5),
+          p80: quantile(sorted, 0.8),
+          max: sorted[sorted.length - 1],
+        },
+      };
     });
   }
 
-  /** Per day: a range bar from minimum to maximum, a filled circle for the average and a hollow diamond for the median.
-   *  Shape, not colour, tells average and median apart; days without prices keep their place on the axis. */
+  /** Per day, as a box plot: a light bar from minimum to maximum, a dark bar from the 20th to the 80th percentile (the
+   *  middle 60% of the prices) and a hollow diamond for the median. Days without prices keep their place on the axis. */
   function renderPriceStats(t) {
     $("card-price-stats").hidden = $("card-prices").hidden;
     if ($("card-price-stats").hidden) return;
@@ -410,7 +424,24 @@
       axisTick: { show: false },
       axisLabel: { color: t.muted, hideOverlap: true },
     };
-    // Legend icons as drawn in the chart: a light range bar, a filled circle and a hollow diamond
+    // A bar per day between the two values of a range. Its ends are exactly at the values: a rectangle, whose small
+    // rounded corners stay inside it (round line caps would stick out half the bar's width beyond both values).
+    const rangeBar = (opacity) => (params, api) => {
+      if (api.value(1) == null || Number.isNaN(api.value(1))) return null;
+      const low = api.coord([api.value(0), api.value(1)]);
+      const high = api.coord([api.value(0), api.value(2)]);
+      const width = Math.max(4, Math.min(14, api.size([1, 0])[0] * 0.35));
+      // At least 1 px high, so a day with a single price level stays visible
+      const height = Math.max(1, low[1] - high[1]);
+      return {
+        type: "rect",
+        shape: { x: low[0] - width / 2, y: high[1], width, height, r: Math.min(2, height / 2) },
+        style: { fill: rangeColor, opacity },
+      };
+    };
+    const range = (from, to) => days.map((d, i) => (d.stats ? [i, d.stats[from], d.stats[to]] : [i, null, null]));
+
+    // Legend icons as drawn in the chart: a light and a dark range bar, and a hollow diamond
     option.legend = {
       ...option.legend,
       itemWidth: 12,
@@ -418,7 +449,7 @@
       itemStyle: undefined,
       data: [
         { name: "Minimum – maximum", icon: "roundRect", itemStyle: { color: rangeColor, opacity: RANGE_OPACITY } },
-        { name: "Average", icon: "circle", itemStyle: { color: t.text, borderWidth: 0 } },
+        { name: "20th – 80th percentile", icon: "roundRect", itemStyle: { color: rangeColor, opacity: 1 } },
         { name: "Median", icon: "diamond", itemStyle: { color: t.surface, borderColor: t.text, borderWidth: 2 } },
       ],
     };
@@ -434,7 +465,14 @@
         if (!d.stats) return `${head}No prices`;
         const row = (label, v) => `<div style="display:flex;gap:12px;justify-content:space-between">
             <span>${label}</span><b style="font-variant-numeric:tabular-nums">${fmtPrice(v)}</b></div>`;
-        return head + row("Maximum", d.stats.max) + row("Average", d.stats.average) + row("Median", d.stats.median) + row("Minimum", d.stats.min);
+        return (
+          head +
+          row("Maximum", d.stats.max) +
+          row("80th percentile", d.stats.p80) +
+          row("Median", d.stats.median) +
+          row("20th percentile", d.stats.p20) +
+          row("Minimum", d.stats.min)
+        );
       },
     };
     c.setOption(
@@ -445,30 +483,21 @@
             // A thick rounded line from minimum to maximum, drawn per day
             name: "Minimum – maximum",
             type: "custom",
-            data: days.map((d, i) => (d.stats ? [i, d.stats.min, d.stats.max] : [i, null, null])),
+            data: range("min", "max"),
             encode: { x: 0, y: [1, 2] },
-            renderItem: (params, api) => {
-              if (api.value(1) == null || Number.isNaN(api.value(1))) return null;
-              const low = api.coord([api.value(0), api.value(1)]);
-              const high = api.coord([api.value(0), api.value(2)]);
-              const width = Math.max(4, Math.min(14, api.size([1, 0])[0] * 0.35));
-              return {
-                type: "line",
-                shape: { x1: low[0], y1: low[1], x2: high[0], y2: high[1] },
-                style: { stroke: rangeColor, lineWidth: width, lineCap: "round", opacity: RANGE_OPACITY },
-              };
-            },
+            renderItem: rangeBar(RANGE_OPACITY),
             itemStyle: { color: rangeColor },
             z: 1,
           },
           {
-            name: "Average",
-            type: "scatter",
-            data: value("average"),
-            symbol: "circle",
-            symbolSize: 10,
-            itemStyle: { color: t.text, borderColor: t.surface, borderWidth: 2 },
-            z: 3,
+            // The same bar, solid, over the middle 60% of the prices
+            name: "20th – 80th percentile",
+            type: "custom",
+            data: range("p20", "p80"),
+            encode: { x: 0, y: [1, 2] },
+            renderItem: rangeBar(1),
+            itemStyle: { color: rangeColor },
+            z: 2,
           },
           {
             name: "Median",
@@ -477,7 +506,7 @@
             symbol: "diamond",
             symbolSize: 12,
             itemStyle: { color: t.surface, borderColor: t.text, borderWidth: 2 },
-            z: 2,
+            z: 3,
           },
         ],
       },
