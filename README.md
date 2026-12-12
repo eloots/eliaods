@@ -69,6 +69,11 @@ which is stored in the platform's cache directory:
 | macOS    | `~/Library/Caches/org.eloots.eliaods`     |
 | Windows  | `%LOCALAPPDATA%\eloots\eliaods\cache`      |
 
+The directory follows each platform's conventions (via the [directories](https://github.com/dirs-dev/directories-jvm)
+library), from the application's identifier: qualifier `org`, organisation `eloots` and application `eliaods`, as
+in the package name `org.eloots.eliaods` (see `EliaCache.platformDirectory`). It is the same for every user; only
+the home directory (`~`, `%LOCALAPPDATA%`) differs.
+
 Each day is a JSON file in `v2/<region>/<yyyy-MM-dd>.json`. Day-ahead prices are cached separately, in
 `prices-v1/BE/<yyyy-MM-dd>.json`, as soon as a day is complete (published prices do not change), so also
 tomorrow's.
@@ -104,30 +109,66 @@ sbt web/run
 and browse to <http://localhost:9000>. The period (from/to, at most 31 days) and production toggle are kept
 in the URL (e.g. `/?date=2026-11-24&end=2026-11-30&production=true&prices=true`), so a view can be bookmarked.
 
-The page retrieves a period day by day; a day that cannot be retrieved is skipped with a warning and shown as
-a gap. The number of days retrieved in parallel and the maximum period length are set in
-`web/conf/application.conf` (`eliaods.parallelism`, default 4, or the environment variable
-`ELIAODS_PARALLELISM`; `eliaods.max-period-days`, default 31). Keep `elia-dispatcher`'s pool size at least
-`eliaods.parallelism`.
+![The top of the page for 9 to 16 December 2025: the period controls, the status line, the summary tiles and the photovoltaic and wind charts](docs/images/overview.png)
 
-Without production data, the page can also show days in the future (forecasts only), up to
-`eliaods.forecast-days` (default 7) days after today. A day for which Elia has no wind forecast yet is
-skipped with a warning.
+Under the title are the period controls: the dates, ‹ and › to move the period by its own length, -1M/+1M and
+-1Y/+1Y to move it by a month or a year, and -3d/+4d for the days around today. The status line names the
+period and its number of samples. The tiles sum up the period: energy per source with its peak and forecast,
+total production, battery storage and the average day-ahead price.
 
-Day-ahead prices are shown when the server has an ENTSO-E API key: start it with the environment variable
-`ENTSOE_API_KEY` set (configuration key `eliaods.entsoe-api-key`; never put the key in the file). They
-appear in their own chart (a step line: each price holds for its hour or quarter of an hour), a tile with the
-average (weighted by duration), minimum and maximum, and a column in the data table. The prices of a period are
-retrieved in one request, alongside the Elia data, and shown when they arrive; ENTSO-E requests run on their own
-thread pool (`entsoe-dispatcher`), so they never hold up the Elia requests. Days without prices (e.g. after
-tomorrow) are named in the status line.
+#### Charts
+
+The charts of a period can be zoomed (slider, or scroll in a chart), all together. Hovering a chart shows the
+time line, with its values, in all of them:
+
+![Hovering Saturday 13 December 12:45 in the photovoltaic chart shows the time line and the values of that moment in the wind, photovoltaic + wind and load factor charts too](docs/images/linked-time.png)
+
+With "Production by fuel type" checked, the page also shows Elia's production data: the charts "All renewables +
+nuclear", "Fossil gas and oil" and "Production mix", and the total production and battery storage tiles.
+Production data is only published for what has been generated, so with this option the period ends today at the
+latest; uncheck it to see forecasts (see below). The production mix stacks the generated power by fuel type.
+Storage only shows discharging (Elia does not publish charging); battery storage is hatched to set it apart from
+pumped hydro storage:
+
+![The production mix of 9 to 16 December 2025, stacked by fuel type](docs/images/production-mix.png)
+
+Once the options have scrolled out of view, a compact bar at the top keeps the period at hand: move it with ‹
+and ›, or go back up with "Options ↑":
+
+![The compact bar at the top of the window, above the charts: the period, the buttons to move it and "Options ↑"](docs/images/sticky-bar.png)
+
+#### Forecasts
+
+Without production data, the page can also show days after today (forecasts only), up to 7 days ahead. The
+-3d/+4d view, from three days ago to four days ahead, shows the measured output up to now followed by the
+forecasts. A day that cannot be retrieved, or has no forecast yet, is skipped with a warning and shown as a gap.
+
+![The -3d/+4d view on 12 December 2026: photovoltaic and wind measured up to that day, forecasts for the four days after](docs/images/forecast.png)
+
+#### Day-ahead prices
+
+Day-ahead prices are shown when the server has an ENTSO-E API key (see [docs/web-app.md](docs/web-app.md#day-ahead-prices)).
+They appear in their own chart (a step line: each price holds for its hour or quarter of an hour), a tile with the
+average (weighted by duration), minimum and maximum, and a column in the data table. ENTSO-E is slow, so the prices
+are shown when they arrive, after the other charts. Days without prices (e.g. after tomorrow) are named in the
+status line.
+
+#### Daily price statistics: focusing on a day
 
 A chart of daily price statistics shows per day the range, the 20th to 80th percentile and the median price.
 Clicking a day there focuses all time charts on that day (the period's data stays loaded); click it again, press
 Esc or use "Show whole period" to see the whole period again.
 
-The data is also available as JSON: `GET /api/day?date=yyyy-MM-dd&production=true|false` and
-`GET /api/prices?start=yyyy-MM-dd&end=yyyy-MM-dd`.
+A week of day-ahead prices, next to their daily statistics:
 
-For production use: `sbt web/stage`, then run `web/target/universal/stage/bin/eliaods-web` with the
-environment variable `APPLICATION_SECRET` set (at least 32 bytes, e.g. `openssl rand -base64 48`).
+![The day-ahead price of 9 to 16 December 2025 and its daily statistics, with the hint to click a day](docs/images/zoom-period.png)
+
+After clicking Saturday: the price chart, like all time charts, shows that day; the statistics keep the whole week,
+with the day highlighted:
+
+![The day-ahead price chart focused on Saturday 13 December 2025, the day highlighted in the daily statistics](docs/images/zoom-day.png)
+
+#### More about the web application
+
+Configuration (parallel retrieval, period length, forecast days, the ENTSO-E key), the JSON API, running it in
+production and making these screenshots again: [docs/web-app.md](docs/web-app.md).
