@@ -1,0 +1,75 @@
+# Web application: configuration and technical notes
+
+What the page shows is described in the [README](../README.md#web-application-apache-echarts); this page covers
+how it retrieves its data, its configuration, its JSON API and running it in production. The configuration is in
+[`web/conf/application.conf`](../web/conf/application.conf).
+
+## Running
+
+```
+sbt web/run
+```
+
+starts the application in development mode on <http://localhost:9000>. Start it with the environment variable
+`ENTSOE_API_KEY` set to show day-ahead prices (see [Day-ahead prices](#day-ahead-prices)).
+
+## Retrieving Elia data
+
+The page retrieves a period day by day, so cached days are reused (see the README's
+[Cache](../README.md#cache)); a day that cannot be retrieved is skipped with a warning and shown as a gap.
+
+| Setting | Default | |
+|---|---|---|
+| `eliaods.parallelism` | 4 | Days retrieved in parallel (1 = one day at a time); also the environment variable `ELIAODS_PARALLELISM` |
+| `eliaods.max-period-days` | 31 | Maximum number of days of a period |
+
+The Elia queries use a blocking HTTP client, so they run on their own thread pool, `elia-dispatcher`, instead of
+Play's default execution context. Keep its `fixed-pool-size` (8) at least `eliaods.parallelism`, so the days of a
+period are retrieved in parallel.
+
+## Forecasts
+
+Without production data, the page can show days after today (forecasts only), up to `eliaods.forecast-days`
+(default 7) days ahead. Elia publishes PV forecasts about 10 days ahead and wind forecasts about 6 days ahead: a
+day without a wind forecast yet is skipped with a warning.
+
+## Day-ahead prices
+
+The page shows day-ahead prices when the server has an ENTSO-E API key: start it with the environment variable
+`ENTSOE_API_KEY` set (configuration key `eliaods.entsoe-api-key`). Never put the key in the configuration file;
+the README's [Day-ahead prices](../README.md#day-ahead-prices) shows how to keep it in a file only you can read.
+Without a key, the page shows no prices and `/api/prices` answers 503.
+
+ENTSO-E takes 10 to 20 seconds per request, whatever its length, so the prices of a period are retrieved in one
+request, alongside the Elia data, and shown when they arrive. Days already cached are not requested again. The
+ENTSO-E requests run on their own thread pool, `entsoe-dispatcher` (4 threads), so they never hold up the Elia
+requests. Days without prices (e.g. after tomorrow) are named in the status line.
+
+## JSON API
+
+The page gets its data from two endpoints, which can also be used directly:
+
+- `GET /api/day?date=yyyy-MM-dd&production=true|false`: the Elia data of a day, per quarter of an hour
+- `GET /api/prices?start=yyyy-MM-dd&end=yyyy-MM-dd`: the day-ahead prices of a period, per day
+
+## Production use
+
+```
+sbt web/stage
+```
+
+then run `web/target/universal/stage/bin/eliaods-web` with the environment variable `APPLICATION_SECRET` set (at
+least 32 bytes, e.g. `openssl rand -base64 48`), and `ENTSOE_API_KEY` for prices. Each release on GitHub also has
+the application as a zip (`eliaods-web-<version>.zip`), with start scripts for Unix and Windows; it runs on Java 25.
+
+## Screenshots
+
+The screenshots in the README are made with [`screenshots.py`](screenshots.py): headless Chrome, driven through its
+DevTools protocol with only the Python standard library. With the application running with prices:
+
+```
+python3 docs/screenshots.py http://localhost:9000 docs/images
+```
+
+Chrome is expected at its macOS location; set the environment variable `CHROME` to use another one. All
+screenshots show 9 to 16 December 2025, except the forecast view, which shows the days around the day it is made.
