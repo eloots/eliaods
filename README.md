@@ -122,6 +122,10 @@ retrieved in one request, alongside the Elia data, and shown when they arrive; E
 thread pool (`entsoe-dispatcher`), so they never hold up the Elia requests. Days without prices (e.g. after
 tomorrow) are named in the status line.
 
+A chart of daily price statistics shows per day the range, the 20th to 80th percentile and the median price.
+Clicking a day there focuses all time charts on that day (the period's data stays loaded); click it again, press
+Esc or use "Show whole period" to see the whole period again.
+
 The data is also available as JSON: `GET /api/day?date=yyyy-MM-dd&production=true|false` and
 `GET /api/prices?start=yyyy-MM-dd&end=yyyy-MM-dd`.
 
