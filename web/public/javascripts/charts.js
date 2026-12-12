@@ -55,6 +55,10 @@
   const charts = {};
   let payload = null;
   let multiDay = false; // the payload spans more than one day
+  // Zooming the time charts of a period: the day picked in the daily price statistics ("YYYY-MM-DD"), or null; zoomed
+  // also covers zooming by hand (slider, scrolling)
+  let zoomedDay = null;
+  let zoomed = false;
   // Day-ahead prices of the period shown: { start, end, loading, error, days: [{ date, resolutionMinutes, starts, prices } | { date, error }] }
   let prices = null;
   // Each load gets a number: results of an earlier load that arrive late are ignored
@@ -177,7 +181,11 @@
   }
 
   function chart(id) {
-    if (!charts[id]) charts[id] = echarts.init($(id), null, { renderer: "canvas" });
+    if (!charts[id]) {
+      charts[id] = echarts.init($(id), null, { renderer: "canvas" });
+      if (id === "chart-price-stats") initDayClick(charts[id]);
+      else charts[id].on("datazoom", onDataZoom);
+    }
     // For a period, the charts are connected: zooming one zooms all of them
     charts[id].group = multiDay ? "period" : "";
     return charts[id];
@@ -307,6 +315,10 @@
     renderPriceStats(t);
 
     if (multiDay) echarts.connect("period");
+    // Drawing a chart again resets its zoom: a picked day is shown again (e.g. when the prices arrive)
+    if (multiDay && zoomedDay) zoomToDay(zoomedDay);
+    else zoomed = false;
+    showZoom();
     renderTiles(ts);
     renderTable(ts);
     Object.values(charts).forEach((c) => c.resize());
@@ -409,6 +421,8 @@
     else c.hideLoading();
 
     const days = prices.days ? dailyPriceStats() : [];
+    statsDays = days.map((d) => d.date);
+    const zoomedIndex = statsDays.indexOf(zoomedDay);
     const labels = days.map((d) => fmtDate(Date.parse(`${d.date}T00:00:00`)));
     const value = (key) => days.map((d) => (d.stats ? d.stats[key] : null));
     const rangeColor = t.muted;
@@ -508,10 +522,98 @@
             itemStyle: { color: t.surface, borderColor: t.text, borderWidth: 2 },
             z: 3,
           },
+          {
+            // The day shown in the time charts: a light band behind its column. Last, so the tooltip's first series
+            // stays the range bar.
+            name: "Shown day",
+            type: "custom",
+            silent: true,
+            data: zoomedIndex >= 0 ? [[zoomedIndex]] : [],
+            encode: { x: 0 },
+            renderItem: (params, api) => {
+              const x = api.coord([api.value(0), 0])[0];
+              const width = api.size([1, 0])[0];
+              return {
+                type: "rect",
+                shape: { x: x - width / 2, y: params.coordSys.y, width, height: params.coordSys.height },
+                style: { fill: t.grid, opacity: 0.6 },
+              };
+            },
+            tooltip: { show: false },
+            z: 0,
+          },
         ],
       },
       true
     );
+  }
+
+  // ---------- zooming to a day ----------
+  /** The days of the daily price statistics chart, by category index */
+  let statsDays = [];
+
+  const dayStartMs = (day) => Date.parse(`${day}T00:00:00`);
+  const timeCharts = () => Object.values(charts).filter((c) => c.group === "period");
+
+  /** Shows one day of the period in all time charts. The data is already there: only the view changes. */
+  function zoomToDay(day) {
+    zoomedDay = day;
+    zoomed = true;
+    const startValue = dayStartMs(day);
+    const endValue = dayStartMs(addDays(day, 1));
+    timeCharts().forEach((c) => c.dispatchAction({ type: "dataZoom", startValue, endValue }));
+    showZoom();
+  }
+
+  /** Back to the whole period */
+  function resetZoom() {
+    zoomedDay = null;
+    zoomed = false;
+    timeCharts().forEach((c) => c.dispatchAction({ type: "dataZoom", start: 0, end: 100 }));
+    showZoom();
+  }
+
+  /** Zooming a time chart by hand (slider, scrolling) replaces a picked day */
+  function onDataZoom(e) {
+    const p = e.batch ? e.batch[0] : e;
+    if (p.startValue != null) return; // zoomToDay
+    if (p.start == null) return;
+    const byHand = p.start > 0 || p.end < 100;
+    if (zoomedDay == null && zoomed === byHand) return;
+    zoomedDay = null;
+    zoomed = byHand;
+    showZoom();
+  }
+
+  /** A click on a day's column in the daily price statistics shows that day in all time charts; again: the period */
+  function initDayClick(c) {
+    const zr = c.getZr();
+    const dayAt = (e) => {
+      const point = [e.offsetX, e.offsetY];
+      if (!multiDay || !statsDays.length || !c.containPixel("grid", point)) return null;
+      const index = Math.round(c.convertFromPixel({ gridIndex: 0 }, point)[0]);
+      return statsDays[index] ?? null;
+    };
+    zr.on("mousemove", (e) => zr.setCursorStyle(dayAt(e) ? "pointer" : "default"));
+    zr.on("click", (e) => {
+      const day = dayAt(e);
+      if (!day) return;
+      if (day === zoomedDay) resetZoom();
+      else zoomToDay(day);
+    });
+  }
+
+  /** The zoom line under the statistics chart's caption, the highlighted day and the time charts' period labels */
+  function showZoom() {
+    const line = $("zoom-line");
+    line.hidden = !multiDay || $("card-price-stats").hidden;
+    $("zoom-hint").hidden = zoomed;
+    $("zoom-state").hidden = !zoomed;
+    $("zoom-day").textContent = zoomedDay ? `Focused on ${fmtDate(dayStartMs(zoomedDay))} in all charts` : "Zoomed in";
+    // The time charts' titles name what they show, e.g. for a screenshot
+    const label = zoomedDay ? periodLabel(zoomedDay, zoomedDay) : shownPeriod;
+    document.querySelectorAll("figure.card:not(#card-price-stats) .period").forEach((el) => (el.textContent = label));
+    if (!$("card-price-stats").hidden && charts["chart-price-stats"]) renderPriceStats(theme());
   }
 
   function renderTiles(ts) {
@@ -777,6 +879,8 @@
 
     // Prices are retrieved in one request, alongside the Elia days; they are shown when they arrive
     const id = ++loadId;
+    zoomedDay = null;
+    zoomed = false;
     prices = pricesChecked() ? { start, end, loading: true } : null;
     lastStatus = null;
     if (prices) {
@@ -885,8 +989,10 @@
   }
 
   /** Shows the period after each chart's title and in the compact bar */
+  let shownPeriod = "";
   function showPeriod(start, end) {
     const label = periodLabel(start, end);
+    shownPeriod = label;
     document.querySelectorAll(".period").forEach((el) => (el.textContent = label));
     $("sticky-period").textContent = label;
   }
@@ -1008,6 +1114,10 @@
     );
     initStickyBar();
     window.addEventListener("resize", () => Object.values(charts).forEach((c) => c.resize()));
+    $("zoom-reset").addEventListener("click", resetZoom);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && zoomed) resetZoom();
+    });
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 
     load();
