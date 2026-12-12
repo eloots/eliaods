@@ -52,6 +52,9 @@
   const PRICES_ENABLED = document.body.dataset.pricesEnabled === "true";
   const pricesChecked = () => PRICES_ENABLED && $("prices").checked;
 
+  // The Elia data has a sample per quarter hour; prices are per hour (up to 29 September 2025) or quarter hour
+  const QUARTER_HOUR_MS = 15 * 60_000;
+
   const charts = {};
   let payload = null;
   let multiDay = false; // the payload spans more than one day
@@ -186,8 +189,9 @@
       if (id === "chart-price-stats") initDayClick(charts[id]);
       else charts[id].on("datazoom", onDataZoom);
     }
-    // For a period, the charts are connected: zooming one zooms all of them
-    charts[id].group = multiDay ? "period" : "";
+    // The time charts are connected: hovering one shows the time line in all of them, and for a period zooming one
+    // zooms all of them (the daily price statistics leave the group: see renderPriceStats)
+    charts[id].group = "time";
     return charts[id];
   }
 
@@ -314,7 +318,7 @@
     renderPrices(t);
     renderPriceStats(t);
 
-    if (multiDay) echarts.connect("period");
+    echarts.connect("time");
     // Drawing a chart again resets its zoom: a picked day is shown again (e.g. when the prices arrive)
     if (multiDay && zoomedDay) zoomToDay(zoomedDay);
     else zoomed = false;
@@ -349,7 +353,14 @@
     const intervals = priceIntervals();
     const data = [];
     intervals.forEach((iv, i) => {
-      data.push({ value: [iv.start, iv.price], interval: iv });
+      // A point per quarter hour, also for an hourly price (the step line looks the same):
+      // - hovering another chart shows the time line here too: ECharts passes the linked charts the hovered time and
+      //   the index of the hovered point, and hides the line in a chart whose series has no point at that index (the
+      //   Elia charts have a point per quarter hour);
+      // - the tooltip names the price of the hovered quarter hour, not that of the nearest hour's start
+      for (let start = iv.start; start < iv.end; start += QUARTER_HOUR_MS) {
+        data.push({ value: [start, iv.price], interval: iv });
+      }
       const next = intervals[i + 1];
       if (!next || next.start !== iv.end) {
         data.push({ value: [iv.end, iv.price], interval: iv });
@@ -553,7 +564,7 @@
   let statsDays = [];
 
   const dayStartMs = (day) => Date.parse(`${day}T00:00:00`);
-  const timeCharts = () => Object.values(charts).filter((c) => c.group === "period");
+  const timeCharts = () => Object.values(charts).filter((c) => c.group === "time");
 
   /** Shows one day of the period in all time charts. The data is already there: only the view changes. */
   function zoomToDay(day) {
@@ -733,7 +744,7 @@
       // The price of the hour or quarter hour each sample falls in
       const byQuarter = new Map();
       intervals.forEach((iv) => {
-        for (let q = iv.start; q < iv.end; q += 15 * 60_000) byQuarter.set(q, iv.price);
+        for (let q = iv.start; q < iv.end; q += QUARTER_HOUR_MS) byQuarter.set(q, iv.price);
       });
       columns.push(["Day-ahead price", ts.map((t) => byQuarter.get(t) ?? null), "EUR/MWh", nf2]);
     }
