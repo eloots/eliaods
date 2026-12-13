@@ -1,32 +1,33 @@
 # Accessing electricity production statistics & pricing data for the Belgian market
 
-`eliaods` consists of a CLI application and a Web application. 
+`eliaods` consists of a CLI application and a web application.
 
 The CLI application allows one to:
 
-- Retrieve Wind, Photovoltaic energy production data from Elia's Opendata datasets. These datasets contain data specific to the electricity market in Belgium
-- Retrieve production data for other electricity generation data (Nuclear, Battery Storage, Hydro, ...), also from Elia's Opendata datasets.
-- Retrieve EPEX/SPOT electricity pricing data from the ENTSO-E website. ENTSO-E publishes this information at the European level. In this application, only data specific to the Belgium market is utilised.
+- Retrieve wind and photovoltaic production data from Elia's Open Data datasets. These datasets contain data specific to the electricity market in Belgium.
+- Retrieve production data for other electricity generation data (nuclear, battery storage, hydro, ...), also from Elia's Open Data datasets.
+- Retrieve EPEX/SPOT electricity pricing data from the ENTSO-E website. ENTSO-E publishes this information at the European level. In this application, only data specific to the Belgian market is utilised.
 
 After retrieval of the data for a given time period, the retrieved data is cached on disk for periods during which the data is static. Subsequent queries for which the data is cached will be fast as no online retrieval is required. See [Cache](#cache).
 
-The Web application allows easy querying and presentation of the relevant production and pricing information in various charts.
+The web application allows easy querying and presentation of the relevant production and pricing information in various charts.
 
-## Installation
+## Installing and running the applications
 
 ### Getting an ENTSO-E API key and making it available to the `eliaods` application
 
 In order to access the pricing data from the ENTSO-E web service, an API key needs
 to be available to the application. The key is only needed for the day-ahead prices: the CLI's `-pr` option and
-the price charts in the Web application. Without it, both work, but without prices.
+the price charts in the web application. Without it, both work, but without prices.
 
 As a first step, register on the ENTSO-E website and request an API key. Instructions can be found here:
-[Getting a API key for the ENTSO-E transparency platform](https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188-How-to-get-security-token)
+[Getting an API key for the ENTSO-E transparency platform](https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188-How-to-get-security-token)
 
 Next, make the API key available by setting an environment variable.
 Start by putting the key in a file with the appropriate protections.
 
-The following steps (MacOS/Linux specific) can be executed to achieve this:
+The following steps (macOS/Linux) can be executed to achieve this. They are written for zsh, the default shell on
+macOS; for bash, see the note below.
 
 ```bash
 $ mkdir -p ~/.config/entsoe
@@ -45,16 +46,31 @@ Finally, add the following line to `~/.zshrc`:
 From now on, new shells will have the `ENTSOE_API_KEY` environment variable holding
 the API key.
 
+With bash, read the key with `read -rsp "ENTSO-E API key: " key` instead, and add the line to `~/.bashrc`.
+
 ### Running the `eliaods` CLI
 
-Download the appropriate version (Linux/Windows/MacOS) of the `eliaods` application from the [releases](https://github.com/eloots/eliaods/releases) page on GitHub.
+Download the appropriate version (Linux/Windows/macOS) of the `eliaods` application from the
+[releases](https://github.com/eloots/eliaods/releases) page on GitHub. It is a native executable: it needs
+neither Java nor sbt.
 
-`eliaods --help` lists the options; `eliaods -v` prints the version, which comes from the release's git tag.
-
-Test the CLI by displaying the help instructions:
+On macOS and Linux, rename the downloaded file to `eliaods` and make it executable. On macOS, also remove the
+quarantine flag that the browser set: macOS refuses to run a downloaded program that is not signed.
 
 ```bash
-$ target/native-image/eliaods -help
+$ mv ~/Downloads/eliaods-arm64-apple-darwin eliaods      # or eliaods-x86_64-pc-linux
+$ chmod +x eliaods
+$ xattr -d com.apple.quarantine eliaods                  # macOS only
+```
+
+On Windows, rename `eliaods-x86_64-pc-win32.exe` to `eliaods.exe`. Put the executable in a folder on your `PATH`
+to run it from anywhere.
+
+Test the CLI by displaying the help instructions (`eliaods -v` prints the version, which comes from the release's
+git tag):
+
+```bash
+$ ./eliaods --help
 Usage: eliaods [options]
 
 Help options:
@@ -73,48 +89,54 @@ Other options:
   -v, --version               Print the version and exit
 ```
 
-### Running the `eliaods` Web application
+### Running the `eliaods` web application
 
-In order to run the `eliaods` Web application, the following needs to
-be present/installed on your system:
-
-- A clone of this code repository.
-- Java (version 25)
-- [sbt](https://www.scala-sbt.org) (Scala Buid Tool)
-
-#### Clone this GitHub repository
-
-If you're reading this, one can safely assume that you will be able to clone a repository.
+The web application needs Java (version 25). It can be run from a release, which needs nothing else, or from
+the source code, which also needs a clone of this repository and [sbt](https://www.scala-sbt.org) (Scala Build
+Tool). Start it from a shell that has the `ENTSOE_API_KEY` environment variable, to see prices.
 
 #### Install Java
 
-The easiest way to install Java is to use a package manager such as [SDKMAN](https://sdkman.io/install/). Simply follow the instructions on the site.
+The easiest way to install Java is to use a package manager such as [SDKMAN](https://sdkman.io/install/). Simply
+follow the instructions on the site.
 
-After installing SDKMAN, the installation of Java 25 is as simple as running the following command:
+After installing SDKMAN, installing Java 25 is as simple as running `sdk install java` with a Java 25 version:
+any will do. `sdk list java` shows the available versions; for example, for Temurin 25.0.5.1+2:
 
 ```bash
-# Install Java Temurin version 25.0.5.1+2
-$ sdk install java 25.0.5.1+2
+$ sdk install java 25.0.5.1+2-tem
 ```
 
-Verify the installed Java version:
+Verify the installed Java version (the first line should show version 25):
 
 ```bash
-$ $ java -version
+$ java -version
 openjdk version "25.0.5.1" 2026-11-17 LTS
 OpenJDK Runtime Environment Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS)
 OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, sharing)
 ```
 
-#### Install sbt
+#### From a release
 
-With SDKMAN installed in the previous step, installing sbt is simple. Just run `sbt install sbt`
+Download `eliaods-web-<version>.zip` from the [releases](https://github.com/eloots/eliaods/releases) page, unzip
+it, and start it with a secret of your own (at least 32 bytes; the application refuses to start without one):
 
-#### Starting the Web application
+```bash
+$ unzip eliaods-web-0.3.0.zip && cd eliaods-web-0.3.0
+$ export APPLICATION_SECRET=$(openssl rand -base64 48)
+$ bin/eliaods-web
+```
 
-Change to the cloned repository's root folder and run `sbt web/run`.
+On Windows, set `APPLICATION_SECRET` and run `bin\eliaods-web.bat`. Then point a web browser to `localhost:9000`.
 
-Next, point a Web browser to `localhost:9000` and start exploring the data.
+#### From the source code
+
+Clone this repository: if you're reading this, one can safely assume that you will be able to clone a repository.
+
+Install sbt: with SDKMAN installed in the previous step, installing sbt is simple. Just run `sdk install sbt`.
+
+Change to the cloned repository's root folder and run `sbt web/run`. Next, point a web browser to `localhost:9000`
+and start exploring the data.
 
 ## Command line tool
 
@@ -155,7 +177,7 @@ single request. `-pr` cannot be combined with `-ap`.
 
 ### Measurements not published (yet)
 
-Elia publishes forecasts before measurements: for the rest of today, and for days 
+Elia publishes forecasts before measurements: for the rest of today, and for days
 in the future (PV about 10 days ahead, wind about 6 days ahead), only forecasts
 are available. Measurements that have not been published are reported as `nan`
 in the CSV output (`-sd` can be a future date; with `-ap` such a day fails, as
@@ -181,7 +203,7 @@ interactive charts:
 PV, wind and PV + wind (measured vs forecast), load factors and the production
 mix per fuel type.
 
-Start it as described in [Running the `eliaods` Web application](#running-the-eliaods-web-application) and
+Start it as described in [Running the `eliaods` web application](#running-the-eliaods-web-application) and
 browse to <http://localhost:9000>. The period (from/to, at most 31 days) and
 production toggle are kept in the URL (e.g. `/?date=2026-11-24&end=2026-11-30&production=true&prices=true`), so a view can be bookmarked.
 
