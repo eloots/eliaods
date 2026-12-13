@@ -37,7 +37,8 @@ day without a wind forecast yet is skipped with a warning.
 
 The page shows day-ahead prices when the server has an ENTSO-E API key: start it with the environment variable
 `ENTSOE_API_KEY` set (configuration key `eliaods.entsoe-api-key`). Never put the key in the configuration file;
-the README's [Day-ahead prices](../README.md#day-ahead-prices) shows how to keep it in a file only you can read.
+the README's [Getting an ENTSO-E API key](../README.md#getting-an-entso-e-api-key-and-making-it-available-to-the-eliaods-application)
+shows how to keep it in a file only you can read.
 Without a key, the page shows no prices and `/api/prices` answers 503.
 
 ENTSO-E takes 10 to 20 seconds per request, whatever its length, so the prices of a period are retrieved in one
