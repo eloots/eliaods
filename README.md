@@ -1,5 +1,7 @@
 # Accessing electricity production statistics & pricing data for the Belgian market
 
+English | [Nederlands](README.nl.md)
+
 `eliaods` consists of a CLI application and a web application.
 
 The CLI application allows one to:
@@ -189,12 +191,15 @@ an hour before sunrise in Belgium. Other missing measurements are reported as `n
 A day with such measurements is cached only once it is more than 7 days old: by
 then, a missing measurement is a permanent gap.
 
-### Gaps in production data
+### Handling gaps in production data
 
 Elia's production data (`-ap`) occasionally misses some quarters of an hour for
 all fuel types. Such samples are reported with `nan` in the production columns of
-the CSV output; pgfplots skips them when using e.g. `unbounded coords=jump`. The
-web application shows them as gaps in the production chart.
+the CSV output, rather than being left out or set to 0. A chart made from the CSV can then show a gap where data
+is missing, instead of a line drawn straight across it or a drop to zero. For example,
+[pgfplots](https://ctan.org/pkg/pgfplots), a LaTeX package for plotting data in documents, reads the CSV output
+directly (`\addplot table [col sep=semicolon]`); with the axis option `unbounded coords=jump`, it interrupts the
+line at each `nan`. The web application shows them as gaps in the production chart.
 
 ## Web application (Apache ECharts)
 
