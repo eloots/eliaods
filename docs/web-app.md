@@ -1,5 +1,7 @@
 # Web application: configuration and technical notes
 
+English | [Nederlands](web-app.nl.md)
+
 What the page shows is described in the [README](../README.md#web-application-apache-echarts); this page covers
 how it retrieves its data, its configuration, its JSON API and running it in production. The configuration is in
 [`web/conf/application.conf`](../web/conf/application.conf).

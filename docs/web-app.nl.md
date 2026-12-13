@@ -1,0 +1,83 @@
+# Webapplicatie: configuratie en technische opmerkingen
+
+[English](web-app.md) | Nederlands
+
+Wat de pagina toont, staat in de [README](../README.nl.md#webapplicatie-apache-echarts); deze pagina beschrijft
+hoe de applicatie haar gegevens ophaalt, haar configuratie, haar JSON-API en hoe je ze in productie draait. De
+configuratie staat in [`web/conf/application.conf`](../web/conf/application.conf).
+
+## Uitvoeren
+
+```
+sbt web/run
+```
+
+start de applicatie in ontwikkelmodus op <http://localhost:9000>. Start ze met de omgevingsvariabele
+`ENTSOE_API_KEY` om day-aheadprijzen te tonen (zie [Day-aheadprijzen](#day-aheadprijzen)).
+
+## Gegevens van Elia ophalen
+
+De pagina haalt een periode dag per dag op, zodat dagen in de cache hergebruikt worden (zie
+[Cache](../README.nl.md#cache) in de README); een dag die niet opgehaald kan worden, wordt met een waarschuwing
+overgeslagen en als gat getoond.
+
+| Instelling | Standaard | |
+|---|---|---|
+| `eliaods.parallelism` | 4 | Aantal dagen dat tegelijk opgehaald wordt (1 = één dag tegelijk); ook de omgevingsvariabele `ELIAODS_PARALLELISM` |
+| `eliaods.max-period-days` | 31 | Maximaal aantal dagen van een periode |
+
+De requests naar Elia gebruiken een blokkerende HTTP-client en draaien daarom op een eigen threadpool,
+`elia-dispatcher`, in plaats van op de standaard execution context van Play. Houd de `fixed-pool-size` (8) minstens
+zo groot als `eliaods.parallelism`, zodat de dagen van een periode parallel opgehaald worden.
+
+## Voorspellingen
+
+Zonder productiegegevens kan de pagina dagen na vandaag tonen (alleen voorspellingen), tot `eliaods.forecast-days`
+(standaard 7) dagen vooruit. Elia publiceert PV-voorspellingen ongeveer 10 dagen vooruit en windvoorspellingen
+ongeveer 6 dagen vooruit: een dag zonder windvoorspelling wordt met een waarschuwing overgeslagen.
+
+## Day-aheadprijzen
+
+De pagina toont day-aheadprijzen als de server een ENTSO-E API-sleutel heeft: start hem met de omgevingsvariabele
+`ENTSOE_API_KEY` (configuratiesleutel `eliaods.entsoe-api-key`). Zet de sleutel nooit in het configuratiebestand;
+[Een ENTSO-E API-sleutel aanvragen](../README.nl.md#een-entso-e-api-sleutel-aanvragen-en-beschikbaar-maken-voor-eliaods)
+in de README toont hoe je hem bewaart in een bestand dat alleen jij kunt lezen.
+Zonder sleutel toont de pagina geen prijzen en antwoordt `/api/prices` met 503.
+
+ENTSO-E doet 10 tot 20 seconden over een request, ongeacht de lengte ervan, dus de prijzen van een periode worden
+in één request opgehaald, naast de gegevens van Elia, en getoond zodra ze binnenkomen. Dagen in de cache worden
+niet opnieuw opgevraagd. De requests naar ENTSO-E draaien op een eigen threadpool, `entsoe-dispatcher`
+(4 threads), zodat ze de requests naar Elia nooit ophouden. Dagen zonder prijzen (bv. na morgen) worden in de
+statusregel genoemd.
+
+## JSON-API
+
+De pagina haalt haar gegevens op bij twee endpoints, die je ook rechtstreeks kunt gebruiken:
+
+- `GET /api/day?date=yyyy-MM-dd&production=true|false`: de gegevens van Elia voor een dag, per kwartier
+- `GET /api/prices?start=yyyy-MM-dd&end=yyyy-MM-dd`: de day-aheadprijzen van een periode, per dag
+
+## In productie
+
+```
+sbt web/stage
+```
+
+en voer daarna `web/target/universal/stage/bin/eliaods-web` uit met de omgevingsvariabele `APPLICATION_SECRET`
+(minstens 32 bytes, bv. `openssl rand -base64 48`), en `ENTSOE_API_KEY` voor de prijzen. Elke release op GitHub
+bevat de applicatie ook als zip (`eliaods-web-<versie>.zip`), met startscripts voor Unix en Windows; ze draait op
+Java 25.
+
+## Schermafbeeldingen
+
+De schermafbeeldingen in de README worden gemaakt met [`screenshots.py`](screenshots.py): headless Chrome,
+aangestuurd via het DevTools-protocol met alleen de standaardbibliotheek van Python. Terwijl de applicatie met
+prijzen draait:
+
+```
+python3 docs/screenshots.py http://localhost:9000 docs/images
+```
+
+Chrome wordt op de standaardlocatie van macOS verwacht; stel de omgevingsvariabele `CHROME` in om een andere te
+gebruiken. Alle schermafbeeldingen tonen 9 tot 16 december 2025, behalve de weergave met voorspellingen, die de
+dagen toont rond de dag waarop ze gemaakt wordt.
