@@ -1,0 +1,87 @@
+# CLAUDE.md
+
+Guidance for Claude Code when working in this repository.
+
+## Project
+
+`eliaods` retrieves Belgian electricity data: PV, wind and production by fuel type from
+Elia Open Data, and day-ahead prices for the Belgian bidding zone from the ENTSO-E
+Transparency Platform. It has two parts:
+
+- **CLI** (root project, `src/main/scala/org/eloots/eliaods`): Scala 3, built as a GraalVM
+  native image; prints CSV. Options are defined with case-app in `Main.scala`.
+- **Web application** (`web/`): Play 3 with Apache ECharts. Server side in `web/app`
+  (controllers, dedicated execution contexts for Elia and ENTSO-E), charts in
+  `web/public/javascripts/charts.js`, styles in `web/public/stylesheets/charts.css`, page
+  in `web/app/views/index.scala.html`.
+
+Both share the on-disk cache (`EliaCache`, `PriceCache`); see the Cache section of the
+README.
+
+## Commands
+
+```bash
+sbt test                       # munit tests (src/test/scala)
+sbt nativeImage                # CLI native binary in target/native-image/eliaods
+sbt web/run                    # web app in dev mode on localhost:9000
+sbt web/stage                  # staged web app in web/target/universal/stage
+sbt "scalafmtCheckAll ; web/scalafmtCheckAll ; scalafmtSbtCheck"   # as in CI
+```
+
+The compiler runs with `-Wunused:all`: keep the build free of unused warnings.
+
+## ENTSO-E API key: never expose it
+
+The key is needed only for prices (`-pr`, the web app's price charts). It lives in
+`~/.config/entsoe/env` and is exported as `ENTSOE_API_KEY`.
+
+- Never print the key, or put it in the conversation, logs, error messages, files, commits
+  or command lines.
+- A shell started before the key file existed does not have it: run
+  `source ~/.config/entsoe/env` in the same command that needs it.
+- To check it, report only whether it is set and its length.
+- Before committing, check that the diff does not contain the key.
+
+## Git and releases
+
+- Work on a branch off `main`; the owner pushes and deletes remote branches. Don't push.
+  Fast-forward `main` only when asked.
+- One topic, one commit: when the work on a topic (e.g. a documentation change and its
+  translation) ends up as several commits on its branch, squash them into a single commit,
+  with a message covering all of it, before `main` is fast-forwarded. Only squash commits
+  that have not been pushed.
+- CI: `validate.yml` (formatting, tests, web compile) on pull requests; `release.yml` on
+  any tag. A tag `vX.Y.Z` (or `vX.Y.Z-rcN`) builds the native binaries for macOS, Linux
+  and Windows and `eliaods-web-<version>.zip`.
+- The version comes from the git tag (sbt-dynver, separator `-`) and is exposed through
+  sbt-buildinfo (`eliaods -v`). Without local tags the version shows 0.0.0:
+  `git fetch --tags`.
+
+## Documentation
+
+- Markdown lines are at most 90 characters. Wrap paragraphs and list items when writing or
+  editing, and rewrap content the owner edited when it exceeds the limit. Exceptions: code
+  blocks, tables, headings, and lines that cannot be broken (a long URL or image link).
+- `README.md` (English) and `README.nl.md` (Dutch); web app details in `docs/web-app.md`
+  and `docs/web-app.nl.md`.
+- Change the English documents first. The Dutch ones are translated afterwards, on
+  request, so the changes can be reviewed as a diff.
+- Dutch style: use "je", not "u". Keep "load factors", "command line tool", "command line"
+  and "request(s)" in English. UI labels, commands, `--help` output and screenshots stay
+  English.
+- Dutch headings give Dutch anchors: after changing headings, check every `#anchor` link
+  in all four files.
+- Screenshots in `docs/images` are made with `docs/screenshots.py` (headless Chrome,
+  standard-library Python):
+  `python3 docs/screenshots.py http://localhost:9000 docs/images`, with the web app
+  running with prices.
+
+## Web app notes
+
+- All time charts are in the ECharts group `"time"` and connected, so hovering one shows
+  the time line in all of them. Connected charts need matching data indices, which is why
+  hourly prices are expanded to quarter-hour points in `renderPrices`.
+- The daily price statistics chart is not in that group. Clicking a day there focuses all
+  time charts on that day; Esc or "Show whole period" restores the period.
+- To try changes against a running server without disturbing a dev server on 9000, run the
+  staged app on another port, and stop it by PID afterwards (`lsof -tiTCP:<port>`).
