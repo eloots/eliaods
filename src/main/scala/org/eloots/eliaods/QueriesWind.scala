@@ -13,7 +13,7 @@
 
 package org.eloots.eliaods
 
-import scala.util.Try
+import scala.util.{Success, Try}
 
 import sttp.client4.quick.*
 import scala.xml.NodeSeq
@@ -33,10 +33,38 @@ object QueriesWind:
        timezone: String,
        includeLinks: String,
        include_app_metas: String): Try[EliaWindData] =
+      def from(dataSet: EliaWindDatasetCodes): Try[EliaWindData] =
+         getDataFrom(dataSet, startDate, orderBy, groupBy, offset, limit, timezone, includeLinks, include_app_metas)
+      val dataSet = selectDataset(startDate)
+      from(dataSet).flatMap { data =>
+         if hasData(data) then Success(data)
+         else from(fallbackDataset(dataSet)).map(otherData => if hasData(otherData) then otherData else data)
+      }
+   end getData
 
+   /** Elia publishes a day in its near-real-time dataset (ods086) first, and moves it to its historical dataset
+     * (ods031) some hours after the day has ended: until then, the historical dataset has no samples for the day, and
+     * the near-real-time dataset still has them. The dataset to try when the selected one has no values for the day.
+     */
+   def fallbackDataset(dataSet: EliaWindDatasetCodes): EliaWindDatasetCodes = dataSet match
+      case ODS031 => ODS086
+      case ODS086 => ODS031
+
+   /** The dataset has values for the day: a monitored capacity for at least one sample */
+   def hasData(data: EliaWindData): Boolean = data.values.exists(sample => !sample.windMonitoredCapacity.isNaN)
+
+   private def getDataFrom(
+       dataSet: EliaWindDatasetCodes,
+       startDate: DateTime,
+       orderBy: String,
+       groupBy: String,
+       offset: Int,
+       limit: Int,
+       timezone: String,
+       includeLinks: String,
+       include_app_metas: String): Try[EliaWindData] =
       val startDateTime = formattedPeriodDate(startDate)
       val endDateTime = formattedPeriodDate(startDate.plusDays(1))
-      val dataSet: EliaWindDatasetCodes = selectDataset(startDate)
 
       val queryParams = QueryParametersWind.queryParams(
         dataSet = dataSet,
@@ -64,15 +92,15 @@ object QueriesWind:
             windMeasured =
                if row.obj.get("windMeasuredCount").exists(_.num == 0) then Double.NaN
                else measuredValue(row("windMeasured"))
-            windMonitoredCapacity = row("windMonitoredCapacity").num
-            windMostRecentForecast = row("windMostRecentForecast").num
+            windMonitoredCapacity = valueOrNaN(row("windMonitoredCapacity"))
+            windMostRecentForecast = valueOrNaN(row("windMostRecentForecast"))
          } yield sampleDateTime -> (
            windMeasured = windMeasured,
            windMostRecentForecast = windMostRecentForecast,
            windMonitoredCapacity = windMonitoredCapacity,
            windLoadFactor = windMeasured / windMonitoredCapacity)).toMap
       } yield dataWind
-   end getData
+   end getDataFrom
 
    def getElement(xml: NodeSeq, key: String): String =
       (xml \\ key).text
