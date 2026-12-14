@@ -1,6 +1,6 @@
 package org.eloots.eliaods
 
-import scala.util.Try
+import scala.util.{Success, Try}
 
 import sttp.client4.quick.*
 import scala.xml.NodeSeq
@@ -18,7 +18,12 @@ val outputDateTimeFmt: DateTimeFormatter =
 /** A measurement that has not been published (yet), e.g. for the rest of today or for a day in the future, of which
   * only forecasts are available
   */
-def measuredValue(in: Value): Double =
+def measuredValue(in: Value): Double = valueOrNaN(in)
+
+/** A value that may be missing (null), e.g. in a dataset that does not have the day's values yet: NaN, reported as not
+  * available
+  */
+def valueOrNaN(in: Value): Double =
    if in.isNull then Double.NaN else in.num
 
 /** A PV measurement: like [[measuredValue]], except that a quarter hour of the night that has ended is 0, as PV panels
@@ -41,8 +46,40 @@ object QueriesPV:
        timezone: String,
        includeLinks: String,
        include_app_metas: String): Try[EliaPVData] =
+      def from(dataSet: EliaPVPDatasetCodes): Try[EliaPVData] =
+         getDataFrom(dataSet, startDate, region, orderBy, offset, limit, timezone, includeLinks, include_app_metas)
+      val dataSet = selectDataset(startDate)
+      from(dataSet).flatMap { data =>
+         fallbackDataset(dataSet) match
+            case Some(other) if !hasData(data) =>
+               from(other).map(otherData => if hasData(otherData) then otherData else data)
+            case _ => Success(data)
+      }
+   end getData
 
-      val dataSet = QueriesPV.selectDataset(startDate)
+   /** Elia publishes a day in its near-real-time dataset (ods210) first, and moves it to its historical dataset
+     * (ods209) some hours after the day has ended: until then, the historical dataset has the day's samples without
+     * values, and the near-real-time dataset still has them. The dataset to try when the selected one has no values for
+     * the day.
+     */
+   def fallbackDataset(dataSet: EliaPVPDatasetCodes): Option[EliaPVPDatasetCodes] = dataSet match
+      case ODS209 => Some(ODS210)
+      case ODS210 => Some(ODS209)
+      case ODS032 => None
+
+   /** The dataset has values for the day: a monitored capacity for at least one sample */
+   def hasData(data: EliaPVData): Boolean = data.values.exists(sample => !sample.PVMonitoredCapacity.isNaN)
+
+   private def getDataFrom(
+       dataSet: EliaPVPDatasetCodes,
+       startDate: DateTime,
+       region: String,
+       orderBy: String,
+       offset: Int,
+       limit: Int,
+       timezone: String,
+       includeLinks: String,
+       include_app_metas: String): Try[EliaPVData] =
       val startDateTime = formattedPeriodDate(startDate)
       val endDateTime = formattedPeriodDate(startDate.plusDays(1))
 
@@ -74,15 +111,15 @@ object QueriesPV:
             row <- responsePVJson("results").arr
             sampleDateTime = DateTime.parse(row("datetime").str)
             measured = measuredPVValue(row(measuredPVField), sampleDateTime)
-            monitoredCapacity = row("monitoredcapacity").num
-            mostRecentForecast = row("mostrecentforecast").num
+            monitoredCapacity = valueOrNaN(row("monitoredcapacity"))
+            mostRecentForecast = valueOrNaN(row("mostrecentforecast"))
          } yield sampleDateTime -> (
            PVMeasured = measured,
            PVMostRecentForecast = mostRecentForecast,
            PVMonitoredCapacity = monitoredCapacity,
            PVLoadFactor = measured / monitoredCapacity)).toMap
       } yield dataPV
-   end getData
+   end getDataFrom
 
    def getElement(xml: NodeSeq, key: String): String =
       (xml \\ key).text
