@@ -18,6 +18,10 @@ val scala3Version = "3.8.4"
 // the version usable in file names (the web application's zip).
 ThisBuild / dynverSeparator := "-"
 
+// Format the Scala sources on every compile (sbt-scalafmt), for root and web, but not on CI: there the "Check code
+// formatting" step must catch unformatted code.
+ThisBuild / scalafmtOnCompile := !insideCI.value
+
 import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageJvm
 import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageOptions
 import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageVersion
