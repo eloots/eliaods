@@ -86,6 +86,11 @@ The key is needed only for prices (`-pr`, the web app's price charts). It lives 
 - All time charts are in the ECharts group `"time"` and connected, so hovering one shows
   the time line in all of them. Connected charts need matching data indices, which is why
   hourly prices are expanded to quarter-hour points in `renderPrices`.
+- The sources load separately: PV and wind (`/api/day`), then production
+  (`/api/production`, 12 Elia requests per day), and prices (`/api/prices`). All are
+  placed on one quarter-hour grid of the period (`emptyPayload` in `charts.js`), so the
+  data indices of all time charts match. The data availability timeline and its compact
+  copy in the sticky bar are time charts too.
 - The daily price statistics chart is not in that group. Clicking a day there focuses all
   time charts on that day; Esc or "Show whole period" restores the period.
 - To try changes against a running server without disturbing a dev server on 9000, run the

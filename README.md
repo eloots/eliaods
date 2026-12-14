@@ -224,22 +224,38 @@ application shows them as gaps in the production chart.
 ## Web application (Apache ECharts)
 
 The `web` subproject is a Play application that shows the same data as interactive charts:
-PV, wind and PV + wind (measured vs forecast), load factors and the production mix per
-fuel type.
+PV, wind and PV + wind (measured vs forecast), load factors, the production mix per fuel
+type and the day-ahead prices.
 
 Start it as described in [Running the `eliaods` web
 application](#running-the-eliaods-web-application) and browse to <http://localhost:9000>.
-The period (from/to, at most 31 days) and production toggle are kept in the URL (e.g.
-`/?date=2026-11-24&end=2026-11-30&production=true&prices=true`), so a view can be
-bookmarked.
+The period (from/to, at most 31 days) is kept in the URL (e.g.
+`/?date=2026-11-24&end=2026-11-30`), so a view can be bookmarked. A period starts on
+1 January 2020 at the earliest: Elia has no data before that day.
 
 ![The top of the page for 9 to 16 December 2025: the period controls, the status line, the summary tiles and the photovoltaic and wind charts](docs/images/overview.png)
 
 Under the title are the period controls: the dates, ‹ and › to move the period by its own
 length, -1M/+1M and -1Y/+1Y to move it by a month or a year, and -3d/+4d for the days
-around today. The status line names the period and its number of samples. The tiles sum up
-the period: energy per source with its peak and forecast, total production, battery
-storage and the average day-ahead price.
+around today. The status line names the period and what is missing, such as days that
+could not be retrieved. The tiles sum up the period for the sources with data: energy per
+source with its peak and forecast, total production, battery storage and the average
+day-ahead price.
+
+### Data availability
+
+The sources start on different dates: production per fuel type on 1 January 2020, PV and
+wind on 1 October 2020, and day-ahead prices in 2015. They also end differently:
+production data stops at the last quarter of an hour Elia has published, prices at
+tomorrow (published around 14:00), and PV and wind continue as forecasts. The page shows
+each source where it has data.
+
+Above the tiles, a timeline shows for each source where in the period its data is
+available, forecast only (dashed) or not available. A source without data in the period
+has no charts, and the timeline shows why. Hovering the timeline names the state of each
+source at that moment and how long it lasts:
+
+![The data availability of the -3d/+4d view: PV and wind measured up to today and forecast after it, production data up to today, prices up to tomorrow](docs/images/availability.png)
 
 ### Charts
 
@@ -248,29 +264,29 @@ Hovering a chart shows the time line, with its values, in all of them:
 
 ![Hovering Saturday 13 December 12:45 in the photovoltaic chart shows the time line and the values of that moment in the wind, photovoltaic + wind and load factor charts too](docs/images/linked-time.png)
 
-With "Production by fuel type" checked, the page also shows Elia's production data: the
-charts "All renewables + nuclear", "Fossil gas and oil" and "Production mix", and the
-total production and battery storage tiles. Production data is only published for what has
-been generated, so with this option the period ends today at the latest; uncheck it to see
-forecasts (see below). The production mix stacks the generated power by fuel type. Storage
-only shows discharging (Elia does not publish charging); battery storage is hatched to set
-it apart from pumped hydro storage:
+Elia's production data is shown in the charts "All renewables + nuclear", "Fossil gas and
+oil" and "Production mix", and in the total production and battery storage tiles. It
+takes 12 requests to Elia per day, so it is retrieved after the PV and wind data, and its
+charts fill in when it arrives. The production mix stacks the generated power by fuel
+type. Storage only shows discharging (Elia does not publish charging); battery storage is
+hatched to set it apart from pumped hydro storage:
 
 ![The production mix of 9 to 16 December 2025, stacked by fuel type](docs/images/production-mix.png)
 
 Once the options have scrolled out of view, a compact bar at the top keeps the period at
-hand: move it with ‹ and ›, or go back up with "Options ↑":
+hand: move it with ‹ and ›, or go back up with "Options ↑". It also has a short version
+of the data availability timeline, with the same rows:
 
-![The compact bar at the top of the window, above the charts: the period, the buttons to move it and "Options ↑"](docs/images/sticky-bar.png)
+![The compact bar at the top of the window, above the charts: the period, the buttons to move it, the short data availability timeline and "Options ↑"](docs/images/sticky-bar.png)
 
 ### Forecasts
 
-Without production data, the page can also show days after today (forecasts only), up to 7
-days ahead. The -3d/+4d view, from three days ago to four days ahead, shows the measured
-output up to now followed by the forecasts. A day that cannot be retrieved, or has no
-forecast yet, is skipped with a warning and shown as a gap.
+The page can also show days after today (forecasts only), up to 7 days ahead. The -3d/+4d
+view, from three days ago to four days ahead, shows the measured output up to now followed
+by the forecasts. A day that cannot be retrieved, or has no forecast yet, is skipped with
+a warning and shown as a gap.
 
-![The -3d/+4d view on 12 December 2026: photovoltaic and wind measured up to that day, forecasts for the four days after](docs/images/forecast.png)
+![The -3d/+4d view on 15 December 2026: photovoltaic and wind measured up to that day, forecasts for the four days after](docs/images/forecast.png)
 
 ### Day-ahead prices
 

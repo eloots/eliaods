@@ -125,6 +125,32 @@ object EliaData:
             }
             fetched
 
+   /** The production data of the given day on its own, independent of PV and wind data (which start later): from the
+     * cache if available, otherwise from Elia. Samples for which Elia has no production data are left out.
+     */
+   def fetchProduction(
+       date: LocalDate,
+       region: String,
+       refreshCache: Boolean = false,
+       cache: EliaCache = EliaCache.default): Try[EliaProductionData] =
+      val cached = if refreshCache then None else cache.readProduction(date, region)
+      cached match
+         case Some(data) => Success(data)
+         case None       =>
+            val fetched = QueriesProduction.getData(
+              startDate = date.toDateTimeAtStartOfDay,
+              orderBy = "datetime",
+              timezone = "Europe/Berlin",
+              offset = 0,
+              limit = SamplesPerDay,
+              includeLinks = "false",
+              include_app_metas = "false")
+            fetched.foreach { data =>
+               // Best effort: a failure to write the cache must not fail the request
+               if EliaCache.isProductionComplete(date, data) then cache.writeProduction(date, region, data): Unit
+            }
+            fetched
+
    def fetchFromElia(startDate: DateTime, region: String, addProductionData: Boolean): Try[EliaAgregateData] =
       val pvData = QueriesPV.getData(
         startDate = startDate,
