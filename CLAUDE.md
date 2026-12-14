@@ -30,6 +30,10 @@ sbt "scalafmtCheckAll ; web/scalafmtCheckAll ; scalafmtSbtCheck"   # as in CI
 
 The compiler runs with `-Wunused:all`: keep the build free of unused warnings.
 
+sbt formats the Scala sources on compile (`scalafmtOnCompile`, off on CI, where the check
+above catches unformatted code). `*.sbt` files are not covered: format them with
+`sbt scalafmtSbt`.
+
 ## ENTSO-E API key: never expose it
 
 The key is needed only for prices (`-pr`, the web app's price charts). It lives in
