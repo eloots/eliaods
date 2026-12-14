@@ -46,17 +46,42 @@ final class EliaCache(directory: => Try[Path]):
      *   production data was retrieved; samples without production data are gaps in Elia's production data
      */
    def write(date: LocalDate, region: String, data: EliaAgregateData, withProduction: Boolean): Try[Unit] =
-      for {
-         path <- file(date, region)
-         _ <- Try {
-            Files.createDirectories(path.getParent)
-            val tmp = Files.createTempFile(path.getParent, s"$date-", ".tmp")
-            try
-               Files.writeString(tmp, ujson.write(encode(data, withProduction), indent = 1))
-               Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
-            finally Files.deleteIfExists(tmp)
-         }
-      } yield ()
+      file(date, region).flatMap(writeAtomically(_, date, encode(data, withProduction)))
+
+   /** The file with the production data of a day on its own, retrieved without PV and wind data */
+   def productionFile(date: LocalDate, region: String): Try[Path] =
+      root.map(_.resolve(region.filter(_.isLetterOrDigit)).resolve("production").resolve(s"$date.json"))
+
+   /** The cached production data of the given day: from its own file, or else from a day cached with production data
+     * (samples without production data are gaps in Elia's production data, and left out)
+     */
+   def readProduction(date: LocalDate, region: String): Option[EliaProductionData] =
+      val own = for {
+         path <- productionFile(date, region).toOption
+         if Files.isRegularFile(path)
+         json <- Try(ujson.read(Files.readString(path))).toOption
+         data <- Try(decodeProductionData(json)).toOption
+         if data.nonEmpty
+      } yield data
+      own.orElse(
+        read(date, region, withProduction = true)
+           .map(_.flatMap((ts, sample) => sample.eliaProductionElementsO.map(ts -> _)))
+           .filter(_.nonEmpty))
+
+   /** Stores the production data of a complete day (see [[EliaCache.isProductionComplete]]) */
+   def writeProduction(date: LocalDate, region: String, data: EliaProductionData): Try[Unit] =
+      productionFile(date, region).flatMap(writeAtomically(_, date, encodeProductionData(data)))
+
+   /** The file is replaced atomically, so concurrent readers never see a partial file */
+   private def writeAtomically(path: Path, date: LocalDate, json: ujson.Value): Try[Unit] =
+      Try {
+         Files.createDirectories(path.getParent)
+         val tmp = Files.createTempFile(path.getParent, s"$date-", ".tmp")
+         try
+            Files.writeString(tmp, ujson.write(json, indent = 1))
+            Files.move(tmp, path, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE)
+         finally Files.deleteIfExists(tmp)
+      }
 
 object EliaCache:
 
@@ -92,6 +117,16 @@ object EliaCache:
          (date.isBefore(today.minusDays(MeasurementSettleDays)) ||
             data.values.forall(s => !s.eliaPVDataElement.PVMeasured.isNaN && !s.eliaWindDataElement.windMeasured.isNaN))
 
+   /** The day ended at least a day ago and has production data for every quarter hour, or, when the day is older than
+     * [[MeasurementSettleDays]], for at least one: Elia's production data has permanent gaps
+     */
+   def isProductionComplete(
+       date: LocalDate,
+       data: EliaProductionData,
+       today: LocalDate = LocalDate.now(BelgianTimeZone)): Boolean =
+      date.isBefore(today.minusDays(1)) && data.nonEmpty &&
+         (data.size == expectedSamples(date) || date.isBefore(today.minusDays(MeasurementSettleDays)))
+
    /** After this many days, a measurement that Elia has not published is considered a permanent gap (Elia's history has
      * them, e.g. PV at 23:45 on 2024-10-15), so the day is cached with the gap. Before that, it may still be published.
      */
@@ -120,25 +155,53 @@ object EliaCache:
                "measured" -> num(wind.windMeasured),
                "mostRecentForecast" -> num(wind.windMostRecentForecast),
                "monitoredCapacity" -> num(wind.windMonitoredCapacity)))
-           sample.eliaProductionElementsO.foreach { p =>
-              obj("production") = ujson.Obj(
-                "biomass" -> num(p.eliaProductionBiomass),
-                "energyStorage" -> num(p.eliaProductionEnergyStorage),
-                "nuclear" -> num(p.eliaProductionNuclear),
-                "windOffshore" -> num(p.eliaProductionWindOffshore),
-                "windOnshore" -> num(p.eliaProductionWindOnshore),
-                "fossilGas" -> num(p.eliaProductionFossilGas),
-                "fossilOil" -> num(p.eliaProductionFossilOil),
-                "hydroPumpedStorage" -> num(p.eliaProductionHydroPumpedStorage),
-                "hydroRunOfRiverAndPoundage" -> num(p.eliaProductionHydroRunOfRiverAndPoundage),
-                "other" -> num(p.eliaProductionOther),
-                "waste" -> num(p.eliaProductionWaste),
-                "solar" -> num(p.eliaProductionSolar),
-                "allRenewables" -> num(p.eliaProductionAllRenewables),
-                "allRenewablesAndNuclear" -> num(p.eliaProductionAllRenewablesAndNuclear))
-           }
+           sample.eliaProductionElementsO.foreach(p => obj("production") = encodeProduction(p))
            obj
         }))
+
+   private def encodeProduction(p: EliaProductionDataElements): ujson.Value =
+      ujson.Obj(
+        "biomass" -> num(p.eliaProductionBiomass),
+        "energyStorage" -> num(p.eliaProductionEnergyStorage),
+        "nuclear" -> num(p.eliaProductionNuclear),
+        "windOffshore" -> num(p.eliaProductionWindOffshore),
+        "windOnshore" -> num(p.eliaProductionWindOnshore),
+        "fossilGas" -> num(p.eliaProductionFossilGas),
+        "fossilOil" -> num(p.eliaProductionFossilOil),
+        "hydroPumpedStorage" -> num(p.eliaProductionHydroPumpedStorage),
+        "hydroRunOfRiverAndPoundage" -> num(p.eliaProductionHydroRunOfRiverAndPoundage),
+        "other" -> num(p.eliaProductionOther),
+        "waste" -> num(p.eliaProductionWaste),
+        "solar" -> num(p.eliaProductionSolar),
+        "allRenewables" -> num(p.eliaProductionAllRenewables),
+        "allRenewablesAndNuclear" -> num(p.eliaProductionAllRenewablesAndNuclear))
+
+   private def decodeProduction(p: ujson.Value): EliaProductionDataElements =
+      (
+        eliaProductionBiomass = optNum(p("biomass")),
+        eliaProductionEnergyStorage = optNum(p("energyStorage")),
+        eliaProductionNuclear = optNum(p("nuclear")),
+        eliaProductionWindOffshore = optNum(p("windOffshore")),
+        eliaProductionWindOnshore = optNum(p("windOnshore")),
+        eliaProductionFossilGas = optNum(p("fossilGas")),
+        eliaProductionFossilOil = optNum(p("fossilOil")),
+        eliaProductionHydroPumpedStorage = optNum(p("hydroPumpedStorage")),
+        eliaProductionHydroRunOfRiverAndPoundage = optNum(p("hydroRunOfRiverAndPoundage")),
+        eliaProductionOther = optNum(p("other")),
+        eliaProductionWaste = optNum(p("waste")),
+        eliaProductionSolar = optNum(p("solar")),
+        eliaProductionAllRenewables = optNum(p("allRenewables")),
+        eliaProductionAllRenewablesAndNuclear = optNum(p("allRenewablesAndNuclear")))
+
+   private[eliaods] def encodeProductionData(data: EliaProductionData): ujson.Value =
+      ujson.Obj("samples" -> ujson.Arr.from(data.keySet.toVector.sorted.map { ts =>
+         ujson.Obj("datetime" -> IsoNoMillis.print(ts), "production" -> encodeProduction(data(ts)))
+      }))
+
+   private[eliaods] def decodeProductionData(json: ujson.Value): EliaProductionData =
+      json("samples").arr
+         .map(sample => DateTime.parse(sample("datetime").str) -> decodeProduction(sample("production")))
+         .toMap
 
    private[eliaods] def decode(json: ujson.Value): EliaAgregateData =
       json("samples").arr.map { sample =>
@@ -148,23 +211,7 @@ object EliaCache:
          val pvCapacity = optNum(pv("monitoredCapacity"))
          val windMeasured = optNum(wind("measured"))
          val windCapacity = optNum(wind("monitoredCapacity"))
-         val production: Option[EliaProductionDataElements] = sample.obj.get("production").map { p =>
-            (
-              eliaProductionBiomass = optNum(p("biomass")),
-              eliaProductionEnergyStorage = optNum(p("energyStorage")),
-              eliaProductionNuclear = optNum(p("nuclear")),
-              eliaProductionWindOffshore = optNum(p("windOffshore")),
-              eliaProductionWindOnshore = optNum(p("windOnshore")),
-              eliaProductionFossilGas = optNum(p("fossilGas")),
-              eliaProductionFossilOil = optNum(p("fossilOil")),
-              eliaProductionHydroPumpedStorage = optNum(p("hydroPumpedStorage")),
-              eliaProductionHydroRunOfRiverAndPoundage = optNum(p("hydroRunOfRiverAndPoundage")),
-              eliaProductionOther = optNum(p("other")),
-              eliaProductionWaste = optNum(p("waste")),
-              eliaProductionSolar = optNum(p("solar")),
-              eliaProductionAllRenewables = optNum(p("allRenewables")),
-              eliaProductionAllRenewablesAndNuclear = optNum(p("allRenewablesAndNuclear")))
-         }
+         val production: Option[EliaProductionDataElements] = sample.obj.get("production").map(decodeProduction)
          val pvElements: EliaPVDataElements = (
            PVMeasured = pvMeasured,
            PVMostRecentForecast = optNum(pv("mostRecentForecast")),

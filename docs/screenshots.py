@@ -114,14 +114,16 @@ class Page:
         time.sleep(1.0)
 
 
+# All sources are shown: production data and prices arrive after PV and wind, and the status line names what is loading
+LOADED = """(() => { const status = document.getElementById('status').textContent;
+  return status.length > 0 && !/Loading/.test(status)
+    && !document.querySelector('#controls button[type=submit]').disabled; })()"""
+
+
 STATS_READY = """(() => { const el = document.getElementById('chart-price-stats');
   const i = el && echarts.getInstanceByDom(el);
   return !!(i && !document.getElementById('card-price-stats').hidden && i.getOption().xAxis[0].data.length
-            && !document.querySelector('#controls button[type=submit]').disabled); })()"""
-
-
-LOADED = """(() => /samples/.test(document.getElementById('status').textContent)
-  && !document.querySelector('#controls button[type=submit]').disabled)()"""
+            && %s); })()""" % LOADED
 
 
 def stats_column(page, index):
@@ -147,7 +149,7 @@ try:
     page.send("Emulation.setDeviceMetricsOverride", width=1400, height=2000, deviceScaleFactor=2, mobile=False)
     page.send("Emulation.setEmulatedMedia", features=[{"name": "prefers-color-scheme", "value": "light"}])
 
-    week = "/?date=2025-12-09&end=2025-12-16&production=true&prices=true"
+    week = "/?date=2025-12-09&end=2025-12-16"
 
     # The page: heading, period controls, status, tiles and the first charts
     page.open(week, STATS_READY)
@@ -190,11 +192,12 @@ try:
     time.sleep(0.8)
     page.shot("zoom-day.png", ["#chart-prices", "#chart-price-stats"])
 
-    # Without production data: from three days ago to four days ahead, forecasts for the days to come
-    page.open("/?view=today&production=false&prices=false", LOADED)
+    # From three days ago to four days ahead: forecasts for the days to come, and where each source ends
+    page.open("/?view=today", LOADED)
     page.js("window.scrollTo(0, 0)")
     page.mouse(5, 5)
     time.sleep(0.5)
+    page.shot("availability.png", ["#chart-timeline"])
     page.shot("forecast.png", ["#controls", "#chart-pv", "#chart-wind"], pad=16)
 finally:
     chrome.terminate()

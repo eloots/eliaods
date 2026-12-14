@@ -23,8 +23,35 @@ class ChartsController @Inject() (
     with Logging:
 
    def index: Action[AnyContent] = Action { implicit request =>
-      Ok(views.html.index(parallelism, maxPeriodDays, forecastDays, pricesEnabled = entsoeApiKey.isDefined))
+      Ok(
+        views.html.index(
+          parallelism,
+          maxPeriodDays,
+          forecastDays,
+          pricesEnabled = entsoeApiKey.isDefined,
+          earliestDate = earliestDate.toString,
+          pvWindStart = pvWindStart.toString,
+          productionStart = productionStart.toString,
+          pricesStart = pricesStart.toString))
    }
+
+   private def configuredDate(key: String): LocalDate = LocalDate.parse(config.get[String](key))
+
+   /** Nothing can be shown before this date */
+   private val earliestDate = configuredDate("eliaods.earliest-date")
+
+   /** The first day of each source: earlier days are not requested */
+   private val pvWindStart = configuredDate("eliaods.data-start.pv-wind")
+   private val productionStart = configuredDate("eliaods.data-start.production")
+   private val pricesStart = configuredDate("eliaods.data-start.prices")
+
+   /** Why the day cannot be requested from a source starting at `sourceStart`, if it cannot: before the earliest date,
+     * the request is invalid; before the source starts, there is no data
+     */
+   private def unavailable(date: LocalDate, sourceStart: LocalDate, source: String): Option[Result] =
+      if date.isBefore(earliestDate) then Some(BadRequest(Json.obj("error" -> s"No data before $earliestDate")))
+      else if date.isBefore(sourceStart) then Some(NotFound(Json.obj("error" -> s"$source data start on $sourceStart")))
+      else None
 
    /** ENTSO-E API key: without it, there are no day-ahead prices */
    private val entsoeApiKey: Option[String] =
@@ -36,35 +63,67 @@ class ChartsController @Inject() (
    /** Maximum number of days of a period the web page shows */
    private val maxPeriodDays = config.get[Int]("eliaods.max-period-days").max(1)
 
-   /** Number of days after today the web page can show (forecasts only, without production data) */
+   /** Number of days after today the web page can show (forecasts only) */
    private val forecastDays = config.get[Int]("eliaods.forecast-days").max(0)
 
-   /** Merged PV, wind and optionally production data for one day.
+   /** Merged PV and wind data for one day.
      *
      * @param date
      *   the day, formatted as yyyy-MM-dd
-     * @param production
-     *   also retrieve the production per fuel type (12 extra requests to Elia)
      * @param refresh
      *   ignore cached data: retrieve the data from Elia again (and update the cache)
      */
-   def day(date: String, production: Boolean, refresh: Boolean): Action[AnyContent] = Action.async {
+   def day(date: String, refresh: Boolean): Action[AnyContent] = Action.async {
       Try(LocalDate.parse(date)) match
          case Failure(_) =>
             Future.successful(BadRequest(Json.obj("error" -> s"Invalid date '$date', expected yyyy-MM-dd")))
+         case Success(localDate) if unavailable(localDate, pvWindStart, "PV and wind").isDefined =>
+            Future.successful(unavailable(localDate, pvWindStart, "PV and wind").get)
          case Success(localDate) =>
             Future {
                // PV data is reported for the whole of Belgium so that it can be combined with the (national) wind data
-               Try(EliaData.fetch(localDate.toDateTimeAtStartOfDay, "Belgium", production, refresh)).flatten match
+               Try(
+                 EliaData.fetch(
+                   localDate.toDateTimeAtStartOfDay,
+                   "Belgium",
+                   addProductionData = false,
+                   refresh)).flatten match
                   case Success(data) if data.isEmpty =>
                      NotFound(Json.obj("error" -> s"No data available (yet) for $date"))
                   case Success(data) =>
-                     Ok(DayJson(localDate, data, production))
+                     Ok(DayJson(localDate, data))
                   case Failure(e: EliaData.InconsistentDataException) =>
                      NotFound(Json.obj("error" -> e.getMessage))
                   case Failure(e) =>
                      logger.error(s"Retrieving Elia data for $date failed", e)
                      BadGateway(Json.obj("error" -> s"Retrieving data from Elia failed: ${e.getMessage}"))
+            }(using eliaEc)
+   }
+
+   /** The production per fuel type for one day, on its own: it is available from an earlier date than PV and wind data,
+     * and takes 12 requests to Elia, so the web page retrieves it after them.
+     *
+     * @param date
+     *   the day, formatted as yyyy-MM-dd
+     * @param refresh
+     *   ignore cached data: retrieve the data from Elia again (and update the cache)
+     */
+   def production(date: String, refresh: Boolean): Action[AnyContent] = Action.async {
+      Try(LocalDate.parse(date)) match
+         case Failure(_) =>
+            Future.successful(BadRequest(Json.obj("error" -> s"Invalid date '$date', expected yyyy-MM-dd")))
+         case Success(localDate) if unavailable(localDate, productionStart, "Production").isDefined =>
+            Future.successful(unavailable(localDate, productionStart, "Production").get)
+         case Success(localDate) =>
+            Future {
+               Try(EliaData.fetchProduction(localDate, "Belgium", refresh)).flatten match
+                  case Success(data) if data.isEmpty =>
+                     NotFound(Json.obj("error" -> s"No production data available (yet) for $date"))
+                  case Success(data) =>
+                     Ok(ProductionJson(localDate, data))
+                  case Failure(e) =>
+                     logger.error(s"Retrieving Elia production data for $date failed", e)
+                     BadGateway(Json.obj("error" -> s"Retrieving production data from Elia failed: ${e.getMessage}"))
             }(using eliaEc)
    }
 
@@ -77,19 +136,25 @@ class ChartsController @Inject() (
             Future.successful(BadRequest(Json.obj("error" -> s"Invalid period '$start' - '$end', expected yyyy-MM-dd")))
          case (_, _, None) =>
             Future.successful(ServiceUnavailable(Json.obj("error" -> "No ENTSO-E API key configured")))
+         case (Success(startDate), _, _) if startDate.isBefore(earliestDate) =>
+            Future.successful(BadRequest(Json.obj("error" -> s"No data before $earliestDate")))
          case (Success(startDate), Success(endDate), Some(apiKey)) =>
             Future {
+               // Only the days from the start of the prices up to the last day with published prices are requested
                val lastDay = DayAheadPrices.lastPublishedDay()
-               val requested =
-                  if startDate.isAfter(lastDay) then EliaData.validatePeriod(startDate, endDate).map(_ => Vector.empty)
-                  else
-                     val requestedEnd = if endDate.isAfter(lastDay) then lastDay else endDate
-                     EliaData
-                        .validatePeriod(startDate, endDate)
-                        .flatMap(_ => DayAheadPrices.fetchPeriodPerDay(startDate, requestedEnd, apiKey, refresh))
+               val fetchFrom = if startDate.isBefore(pricesStart) then pricesStart else startDate
+               val fetchTo = if endDate.isAfter(lastDay) then lastDay else endDate
+               val requested = EliaData.validatePeriod(startDate, endDate).flatMap { _ =>
+                  if fetchFrom.isAfter(fetchTo) then Success(Vector.empty)
+                  else DayAheadPrices.fetchPeriodPerDay(fetchFrom, fetchTo, apiKey, refresh)
+               }
                requested.map { days =>
-                  days ++ EliaData
-                     .days(days.lastOption.fold(startDate)(_._1.plusDays(1)), endDate)
+                  val beforeStart = EliaData
+                     .days(startDate, fetchFrom.minusDays(1))
+                     .filterNot(_.isAfter(endDate))
+                     .map(day => day -> Failure(RuntimeException(s"Day-ahead prices start on $pricesStart")))
+                  beforeStart ++ days ++ EliaData
+                     .days(days.lastOption.fold(fetchFrom)(_._1.plusDays(1)), endDate)
                      .map(day => day -> Failure(DayAheadPrices.PricesNotPublishedException(day)))
                } match
                   case Success(days) =>
@@ -124,16 +189,16 @@ object PricesJson:
          Json.obj("date" -> date.toString, "error" -> e.getMessage)
 
 /** Column oriented JSON: one array of timestamps and one array of values per series, all of equal length. Values that
-  * are not available (e.g. gaps in Elia's production data) are null.
+  * are not available (e.g. a measurement that was not published) are null.
   */
 object DayJson:
 
-   def apply(date: LocalDate, data: EliaAgregateData, withProduction: Boolean): JsValue =
+   def apply(date: LocalDate, data: EliaAgregateData): JsValue =
       val timestamps = data.keySet.toVector.sorted
       val samples = timestamps.map(data)
 
       def column(value: EliaAgregateDataElements => Double): JsArray =
-         JsArray(samples.map(sample => number(value(sample))))
+         JsArray(samples.map(sample => JsonNumber(value(sample))))
 
       val pv = Json.obj(
         "measured" -> column(_.eliaPVDataElement.PVMeasured),
@@ -147,35 +212,48 @@ object DayJson:
         "capacity" -> column(_.eliaWindDataElement.windMonitoredCapacity),
         "loadFactor" -> column(_.eliaWindDataElement.windLoadFactor))
 
-      val production: JsValue =
-         if withProduction then
-            def prod(value: EliaProductionDataElements => Double): JsArray =
-               JsArray(samples.map(_.eliaProductionElementsO.fold(JsNull)(p => number(value(p)))))
-            Json.obj(
-              "biomass" -> prod(_.eliaProductionBiomass),
-              "energyStorage" -> prod(_.eliaProductionEnergyStorage),
-              "nuclear" -> prod(_.eliaProductionNuclear),
-              "windOffshore" -> prod(_.eliaProductionWindOffshore),
-              "windOnshore" -> prod(_.eliaProductionWindOnshore),
-              "fossilGas" -> prod(_.eliaProductionFossilGas),
-              "fossilOil" -> prod(_.eliaProductionFossilOil),
-              "hydroPumpedStorage" -> prod(_.eliaProductionHydroPumpedStorage),
-              "hydroRunOfRiver" -> prod(_.eliaProductionHydroRunOfRiverAndPoundage),
-              "other" -> prod(_.eliaProductionOther),
-              "waste" -> prod(_.eliaProductionWaste),
-              "solar" -> prod(_.eliaProductionSolar),
-              "allRenewables" -> prod(_.eliaProductionAllRenewables),
-              "allRenewablesAndNuclear" -> prod(_.eliaProductionAllRenewablesAndNuclear))
-         else JsNull
-
       Json.obj(
         "date" -> date.toString,
         "timestamps" -> JsArray(timestamps.map(ts => JsString(IsoNoMillis.print(ts)))),
         "pv" -> pv,
-        "wind" -> wind,
-        "production" -> production)
+        "wind" -> wind)
 
-   /** Load factors are NaN or infinite when the monitored capacity is 0: send those as null */
-   private def number(value: Double): JsValue =
+/** The production per fuel type of one day, column oriented like [[DayJson]]. Only the samples for which Elia has
+  * production data are included: the gaps in Elia's production data are missing timestamps.
+  */
+object ProductionJson:
+
+   def apply(date: LocalDate, data: EliaProductionData): JsValue =
+      val timestamps = data.keySet.toVector.sorted
+      val samples = timestamps.map(data)
+
+      def column(value: EliaProductionDataElements => Double): JsArray =
+         JsArray(samples.map(sample => JsonNumber(value(sample))))
+
+      Json.obj(
+        "date" -> date.toString,
+        "timestamps" -> JsArray(timestamps.map(ts => JsString(IsoNoMillis.print(ts)))),
+        "production" -> Json.obj(
+          "biomass" -> column(_.eliaProductionBiomass),
+          "energyStorage" -> column(_.eliaProductionEnergyStorage),
+          "nuclear" -> column(_.eliaProductionNuclear),
+          "windOffshore" -> column(_.eliaProductionWindOffshore),
+          "windOnshore" -> column(_.eliaProductionWindOnshore),
+          "fossilGas" -> column(_.eliaProductionFossilGas),
+          "fossilOil" -> column(_.eliaProductionFossilOil),
+          "hydroPumpedStorage" -> column(_.eliaProductionHydroPumpedStorage),
+          "hydroRunOfRiver" -> column(_.eliaProductionHydroRunOfRiverAndPoundage),
+          "other" -> column(_.eliaProductionOther),
+          "waste" -> column(_.eliaProductionWaste),
+          "solar" -> column(_.eliaProductionSolar),
+          "allRenewables" -> column(_.eliaProductionAllRenewables),
+          "allRenewablesAndNuclear" -> column(_.eliaProductionAllRenewablesAndNuclear)))
+
+/** A value as a JSON number, or null when it is NaN (not published) or infinite (a load factor when the monitored
+  * capacity is 0)
+  */
+object JsonNumber:
+
+   def apply(value: Double): JsValue =
       if value.isNaN || value.isInfinite then JsNull
       else JsNumber(BigDecimal(value).setScale(4, BigDecimal.RoundingMode.HALF_UP))

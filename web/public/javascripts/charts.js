@@ -1,6 +1,8 @@
-/* Renders one day, or a period of days, of Elia open data with Apache ECharts.
- * Data comes from /api/day (see ChartsController), one request per day, so the server's per-day cache is reused;
- * colours come from CSS custom properties in charts.css. */
+/* Renders one day, or a period of days, of Elia open data and ENTSO-E day-ahead prices with Apache ECharts.
+ * PV and wind data comes from /api/day and production data from /api/production (see ChartsController), one request
+ * per day, so the server's per-day cache is reused; prices come from /api/prices, one request per period. The sources
+ * start on different dates: each one is shown where it has data, and the data availability timeline shows which.
+ * Colours come from CSS custom properties in charts.css. */
 (() => {
   "use strict";
 
@@ -43,6 +45,9 @@
   ];
   const ALL_PRODUCTION_FIELDS = PRODUCTION_GROUPS.flatMap((g) => g.fields);
   const FOSSIL_FIELDS = ["fossilGas", "fossilOil"];
+  // The series of /api/day (for PV and for wind) and of /api/production
+  const PV_WIND_KEYS = ["measured", "forecast", "capacity", "loadFactor"];
+  const PRODUCTION_KEYS = [...ALL_PRODUCTION_FIELDS, "allRenewables", "allRenewablesAndNuclear"];
 
   // From conf/application.conf, via the page (see index.scala.html)
   const PARALLELISM = Math.max(1, Number(document.body.dataset.parallelism) || 4);
@@ -50,12 +55,16 @@
   const FORECAST_DAYS = Math.max(0, Number(document.body.dataset.forecastDays) || 0);
   // Day-ahead prices are available when the server has an ENTSO-E API key
   const PRICES_ENABLED = document.body.dataset.pricesEnabled === "true";
-  const pricesChecked = () => PRICES_ENABLED && $("prices").checked;
+  // Nothing can be shown before the earliest date; each source starts on its own date (yyyy-MM-dd)
+  const EARLIEST_DATE = document.body.dataset.earliestDate || "2020-01-01";
+  const PV_WIND_START = document.body.dataset.pvWindStart || EARLIEST_DATE;
+  const PRODUCTION_START = document.body.dataset.productionStart || EARLIEST_DATE;
 
   // The Elia data has a sample per quarter hour; prices are per hour (up to 29 September 2025) or quarter hour
   const QUARTER_HOUR_MS = 15 * 60_000;
 
   const charts = {};
+  // The data of the period shown, on a grid of the period's quarter hours (see emptyPayload)
   let payload = null;
   let multiDay = false; // the payload spans more than one day
   // Zooming the time charts of a period: the day picked in the daily price statistics ("YYYY-MM-DD"), or null; zoomed
@@ -66,7 +75,7 @@
   let prices = null;
   // Each load gets a number: results of an earlier load that arrive late are ignored
   let loadId = 0;
-  // The load whose Elia data is shown; prices that arrive earlier wait for it
+  // The load whose Elia data is shown; production data and prices that arrive earlier wait for it
   let renderedId = 0;
 
   // ---------- formatting ----------
@@ -196,60 +205,76 @@
   }
 
   // ---------- rendering ----------
+  /** The period has PV or wind data (measured or forecast) */
+  const hasPvWind = () =>
+    [payload.pv.measured, payload.pv.forecast, payload.wind.measured, payload.wind.forecast].some((a) => a.some((v) => v != null));
+  /** The period has production data */
+  const hasProduction = () => PRODUCTION_KEYS.some((k) => payload.production[k].some((v) => v != null));
+
+  const showLoading = (c, t, text) => c.showLoading({ text, color: t.muted, textColor: t.muted, maskColor: "transparent" });
+
   function render() {
     if (!payload) return;
     const t = theme();
-    const ts = payload.timestamps.map((s) => Date.parse(s));
+    const ts = payload.grid;
     const { pv, wind, production } = payload;
     const pvColor = cssVar("--series-1");
     const windColor = cssVar("--series-2");
 
     const mwOpts = { yFormatter: (v) => nf0.format(v), valueFormatter: fmtMW };
 
-    const measuredVsForecast = (id, name, measured, forecast, color) =>
-      chart(id).setOption(
+    renderTimeline(t);
+
+    // A source without data in the period has no charts: the timeline shows why
+    const pvWindShown = hasPvWind();
+    ["card-pv", "card-wind", "card-agregate", "card-loadfactor"].forEach((id) => ($(id).hidden = !pvWindShown));
+    if (pvWindShown) {
+      const measuredVsForecast = (id, name, measured, forecast, color) =>
+        chart(id).setOption(
+          {
+            ...baseOption(t, mwOpts),
+            series: [
+              line(`${name} measured`, points(ts, measured), color),
+              line(`${name} forecast`, points(ts, forecast), t.muted, { dashed: true }),
+            ],
+          },
+          true
+        );
+
+      measuredVsForecast("chart-pv", "PV", pv.measured, pv.forecast, pvColor);
+      measuredVsForecast("chart-wind", "Wind", wind.measured, wind.forecast, windColor);
+      measuredVsForecast(
+        "chart-agregate",
+        "PV + wind",
+        add(pv.measured, wind.measured),
+        add(pv.forecast, wind.forecast),
+        t.text
+      );
+
+      const pct = (arr) => arr.map((v) => (v == null ? null : v * 100));
+      const combinedLoadFactor = pv.measured.map((_, i) => {
+        const cap = pv.capacity[i] + wind.capacity[i];
+        if (pv.measured[i] == null || wind.measured[i] == null || !(cap > 0)) return null;
+        return ((pv.measured[i] + wind.measured[i]) / cap) * 100;
+      });
+      chart("chart-loadfactor").setOption(
         {
-          ...baseOption(t, mwOpts),
+          ...baseOption(t, { yFormatter: (v) => `${v} %`, valueFormatter: fmtPct }),
           series: [
-            line(`${name} measured`, points(ts, measured), color),
-            line(`${name} forecast`, points(ts, forecast), t.muted, { dashed: true }),
+            line("PV", points(ts, pct(pv.loadFactor)), pvColor),
+            line("Wind", points(ts, pct(wind.loadFactor)), windColor),
+            line("PV + wind", points(ts, combinedLoadFactor), t.text, { dashed: true }),
           ],
         },
         true
       );
+    }
 
-    measuredVsForecast("chart-pv", "PV", pv.measured, pv.forecast, pvColor);
-    measuredVsForecast("chart-wind", "Wind", wind.measured, wind.forecast, windColor);
-    measuredVsForecast(
-      "chart-agregate",
-      "PV + wind",
-      add(pv.measured, wind.measured),
-      add(pv.forecast, wind.forecast),
-      t.text
-    );
-
-    const pct = (arr) => arr.map((v) => (v == null ? null : v * 100));
-    const combinedLoadFactor = pv.measured.map((_, i) => {
-      const cap = pv.capacity[i] + wind.capacity[i];
-      if (pv.measured[i] == null || wind.measured[i] == null || !(cap > 0)) return null;
-      return ((pv.measured[i] + wind.measured[i]) / cap) * 100;
-    });
-    chart("chart-loadfactor").setOption(
-      {
-        ...baseOption(t, { yFormatter: (v) => `${v} %`, valueFormatter: fmtPct }),
-        series: [
-          line("PV", points(ts, pct(pv.loadFactor)), pvColor),
-          line("Wind", points(ts, pct(wind.loadFactor)), windColor),
-          line("PV + wind", points(ts, combinedLoadFactor), t.text, { dashed: true }),
-        ],
-      },
-      true
-    );
-
-    $("card-renewables-nuclear").hidden = !production;
-    $("card-fossil").hidden = !production;
-    $("card-production").hidden = !production;
-    if (production) {
+    // Production data arrives after PV and wind: its charts wait for it
+    const productionCharts = ["chart-renewables-nuclear", "chart-fossil", "chart-production"];
+    const productionShown = payload.productionLoading || hasProduction();
+    ["card-renewables-nuclear", "card-fossil", "card-production"].forEach((id) => ($(id).hidden = !productionShown));
+    if (productionShown) {
       const fossilColor = cssVar(PRODUCTION_GROUPS.find((g) => g.name.startsWith("Fossil")).color);
       // Same value as the CSV column "Production All Renewables And Nuclear"; total production gives the context
       chart("chart-renewables-nuclear").setOption(
@@ -313,6 +338,9 @@
         },
         true
       );
+      productionCharts.forEach((id) =>
+        payload.productionLoading ? showLoading(chart(id), t, "Loading production data…") : chart(id).hideLoading()
+      );
     }
 
     renderPrices(t);
@@ -344,7 +372,7 @@
   /** Each price holds from its start until the next one: a step line. The last price before a day without prices (or
    *  the end of the period) gets a closing point at the end of its interval, followed by a gap. */
   function renderPrices(t) {
-    $("card-prices").hidden = !pricesChecked() || !prices;
+    $("card-prices").hidden = !prices;
     if ($("card-prices").hidden) return;
     const c = chart("chart-prices");
     if (prices.loading) c.showLoading({ text: "Loading day-ahead prices…", color: t.muted, textColor: t.muted, maskColor: "transparent" });
@@ -559,6 +587,150 @@
     );
   }
 
+  // ---------- data availability timeline ----------
+  /** The sources, as rows of the timeline (top to bottom) */
+  const TIMELINE_ROWS = [
+    { key: "pvWind", label: "PV and wind" },
+    { key: "production", label: "Production mix" },
+    ...(PRICES_ENABLED ? [{ key: "prices", label: "Day-ahead prices" }] : []),
+  ];
+  /** The states of a quarter hour, as named in the legend */
+  const STATES = { available: "Available", forecast: "Forecast only", none: "Not available" };
+
+  /** Per row of the timeline, the state of each quarter hour of the period: "available", "forecast" or null */
+  function availability() {
+    const { grid, pv, wind, production } = payload;
+    const any = (arrays, i) => arrays.some((a) => a[i] != null);
+    const priced = new Set();
+    priceIntervals().forEach((iv) => {
+      for (let q = iv.start; q < iv.end; q += QUARTER_HOUR_MS) priced.add(q);
+    });
+    const productionArrays = PRODUCTION_KEYS.map((k) => production[k]);
+    return {
+      pvWind: grid.map((_, i) =>
+        any([pv.measured, wind.measured], i) ? "available" : any([pv.forecast, wind.forecast], i) ? "forecast" : null
+      ),
+      production: grid.map((_, i) => (any(productionArrays, i) ? "available" : null)),
+      prices: grid.map((q) => (priced.has(q) ? "available" : null)),
+    };
+  }
+
+  /** The source of the row is still being retrieved */
+  const timelineLoading = (key) =>
+    key === "production" ? payload.productionLoading : key === "prices" ? Boolean(prices?.loading) : false;
+
+  /** The stretch of quarter hours around index i with the same state, as [first index, last index] */
+  function runAround(states, i) {
+    let a = i;
+    let b = i;
+    while (a > 0 && states[a - 1] === states[i]) a--;
+    while (b < states.length - 1 && states[b + 1] === states[i]) b++;
+    return [a, b];
+  }
+
+  /** A row per source, coloured by state rather than by source (the rows are labelled): each state is a thick line
+   *  along the quarter hours it applies to, over a track that shows "not available". Forecasts are dashed, as in the
+   *  charts. Both timelines, the card's and the compact one in the sticky bar, are time charts: they show the time line
+   *  of a hovered chart and zoom with the other charts. */
+  function renderTimeline(t) {
+    const { grid } = payload;
+    const end = dayStartMs(addDays(payload.end, 1));
+    const states = availability();
+
+    // A point per quarter hour plus one at the end of the period, so that the data indices match those of the charts;
+    // a quarter hour is drawn up to the start of the next one
+    const series = (width) =>
+      TIMELINE_ROWS.flatMap((row, r) => {
+        const s = states[row.key];
+        const along = (state) => [
+          ...grid.map((q, i) => [q, s[i] === state || (i > 0 && s[i - 1] === state) ? r : null]),
+          [end, s[s.length - 1] === state ? r : null],
+        ];
+        const band = (name, data, color, dashed = false) => ({
+          name,
+          type: "line",
+          data,
+          showSymbol: false,
+          connectNulls: false,
+          animation: false,
+          lineStyle: { width, color, cap: "butt", type: dashed ? [width * 0.6, width * 0.4] : "solid" },
+          itemStyle: { color },
+          emphasis: { disabled: true },
+        });
+        return [
+          band(STATES.none, [...grid.map((q) => [q, r]), [end, r]], t.grid),
+          band(STATES.available, along("available"), t.muted),
+          band(STATES.forecast, along("forecast"), t.muted, true),
+        ];
+      });
+
+    // The state of each source at the hovered quarter hour, and how long it lasts
+    const formatter = (params) => {
+      if (!params.length) return "";
+      const i = Math.min(params[0].dataIndex, grid.length - 1);
+      const rows = TIMELINE_ROWS.map((row) => {
+        const s = states[row.key];
+        const state =
+          !s[i] && timelineLoading(row.key)
+            ? "Loading…"
+            : s[i] === "available" && row.key === "pvWind"
+              ? "Measured"
+              : STATES[s[i] ?? "none"];
+        const [a, b] = runAround(s, i);
+        const until = b + 1 < grid.length ? grid[b + 1] : end;
+        return `<div style="display:flex;gap:12px;justify-content:space-between"><span>${row.label}</span><b>${state}</b></div>
+          <div style="color:${t.muted};text-align:right;margin-bottom:2px">${fmtWhen(grid[a])} – ${fmtWhen(until)}</div>`;
+      }).join("");
+      return `<div style="color:${t.muted};margin-bottom:4px">${fmtWhen(grid[i])}</div>${rows}`;
+    };
+
+    // Follows the zoom of the other charts (focus on a day), without zooming itself
+    const dataZoom = multiDay ? [{ type: "inside", zoomOnMouseWheel: false, moveOnMouseMove: false, moveOnMouseWheel: false }] : [];
+    const yAxis = {
+      type: "category",
+      inverse: true,
+      data: TIMELINE_ROWS.map((row) => (timelineLoading(row.key) ? `${row.label} (loading…)` : row.label)),
+      axisLine: { show: false },
+      axisTick: { show: false },
+      axisLabel: { color: t.muted },
+      splitLine: { show: false },
+    };
+
+    $("card-timeline").hidden = false;
+    const option = baseOption(t, { yFormatter: undefined, valueFormatter: undefined });
+    chart("chart-timeline").setOption(
+      {
+        ...option,
+        // Room for the label at the end of the period
+        grid: { ...option.grid, right: 28, bottom: 8 },
+        legend: {
+          ...option.legend,
+          selectedMode: false,
+          lineStyle: { width: 8 },
+          data: [STATES.available, STATES.forecast, STATES.none],
+        },
+        tooltip: { ...option.tooltip, formatter },
+        xAxis: { ...option.xAxis, min: grid[0], max: end },
+        yAxis,
+        dataZoom,
+        series: series(12),
+      },
+      true
+    );
+    chart("chart-timeline-mini").setOption(
+      {
+        animation: false,
+        grid: { left: 0, right: 0, top: 3, bottom: 3 },
+        tooltip: { ...option.tooltip, formatter },
+        xAxis: { type: "time", min: grid[0], max: end, show: false },
+        yAxis: { ...yAxis, show: false },
+        dataZoom,
+        series: series(5),
+      },
+      true
+    );
+  }
+
   // ---------- zooming to a day ----------
   /** The days of the daily price statistics chart, by category index */
   let statsDays = [];
@@ -652,19 +824,26 @@
     };
 
     const pvWind = add(pv.measured, wind.measured);
-    const tiles = [
-      energyTile("PV energy", pv.measured, pv.forecast),
-      energyTile("Wind energy", wind.measured, wind.forecast),
-      energyTile("PV + wind energy", pvWind, add(pv.forecast, wind.forecast)),
-    ];
-    if (production) {
+    const tiles = hasPvWind()
+      ? [
+          energyTile("PV energy", pv.measured, pv.forecast),
+          energyTile("Wind energy", wind.measured, wind.forecast),
+          energyTile("PV + wind energy", pvWind, add(pv.forecast, wind.forecast)),
+        ]
+      : [];
+    if (!payload.productionLoading && hasProduction()) {
       const total = ts.map((_, i) => sumFields(production, ALL_PRODUCTION_FIELDS, i));
       const totalGWh = energyGWh(total);
-      // Shares are computed over the quarter hours for which production data is available
-      // Skipped days are reported in the status line, not as quarter hours without data
-      const gaps = total.filter((v, i) => v == null && !payload.gapMarkers.has(i)).length;
-      const pvWindWithProductionGWh = energyGWh(pvWind.map((v, i) => (total[i] == null ? null : v)));
-      const shares = `PV + wind ${nf1.format((pvWindWithProductionGWh / totalGWh) * 100)} % · nuclear ${nf1.format((energyGWh(production.nuclear) / totalGWh) * 100)} %`;
+      // Gaps are quarter hours without data in the days with production data, up to the last one with data (later ones
+      // are not published yet): days without any are reported in the status line, and shown on the timeline
+      const last = total.findLastIndex((v) => v != null);
+      const gaps = total.filter((v, i) => v == null && i < last && payload.productionDays.has(payload.gridDays[i])).length;
+      // The share of PV + wind is computed over the quarter hours with both measured PV + wind and production data
+      const both = (i) => total[i] != null && pvWind[i] != null;
+      const pvWindShare = ts.some((_, i) => both(i))
+        ? `PV + wind ${nf1.format((energyGWh(pvWind.map((v, i) => (both(i) ? v : null))) / energyGWh(total.map((v, i) => (both(i) ? v : null)))) * 100)} % · `
+        : "";
+      const shares = `${pvWindShare}nuclear ${nf1.format((energyGWh(production.nuclear) / totalGWh) * 100)} %`;
       tiles.push({
         label: "Total production",
         value: totalGWh,
@@ -692,7 +871,7 @@
       });
     }
 
-    const intervals = pricesChecked() ? priceIntervals() : [];
+    const intervals = priceIntervals();
     if (intervals.length) {
       // Average weighted by duration: an hourly price counts as much as four quarter-hourly prices
       const duration = intervals.reduce((acc, iv) => acc + (iv.end - iv.start), 0);
@@ -726,20 +905,23 @@
 
   function renderTable(ts) {
     const { pv, wind, production } = payload;
-    const columns = [
-      ["PV measured", pv.measured],
-      ["PV forecast", pv.forecast],
-      ["PV capacity", pv.capacity],
-      ["Wind measured", wind.measured],
-      ["Wind forecast", wind.forecast],
-      ["Wind capacity", wind.capacity],
-    ];
-    if (production) {
+    const columns = [];
+    if (hasPvWind()) {
+      columns.push(
+        ["PV measured", pv.measured],
+        ["PV forecast", pv.forecast],
+        ["PV capacity", pv.capacity],
+        ["Wind measured", wind.measured],
+        ["Wind forecast", wind.forecast],
+        ["Wind capacity", wind.capacity]
+      );
+    }
+    if (hasProduction()) {
       PRODUCTION_GROUPS.forEach((g) => columns.push([g.name, ts.map((_, i) => sumFields(production, g.fields, i))]));
       columns.push(["All renewables + nuclear", production.allRenewablesAndNuclear]);
       columns.push(["Fossil gas", production.fossilGas], ["Fossil oil", production.fossilOil]);
     }
-    const intervals = pricesChecked() ? priceIntervals() : [];
+    const intervals = priceIntervals();
     if (intervals.length) {
       // The price of the hour or quarter hour each sample falls in
       const byQuarter = new Map();
@@ -749,8 +931,13 @@
       columns.push(["Day-ahead price", ts.map((t) => byQuarter.get(t) ?? null), "EUR/MWh", nf2]);
     }
     const head = `<thead><tr><th>${multiDay ? "Date and time" : "Time"}</th>${columns.map(([n, , unit = "MW"]) => `<th>${n} (${unit})</th>`).join("")}</tr></thead>`;
+    // The quarter hours with data: not those of days without any (e.g. after the last day with forecasts)
     const body = ts
-      .map((t, i) => `<tr><td>${fmtWhen(t)}</td>${columns.map(([, c, , nf = nf0]) => `<td>${c[i] == null ? "–" : nf.format(c[i])}</td>`).join("")}</tr>`)
+      .map((t, i) =>
+        columns.some(([, c]) => c[i] != null)
+          ? `<tr><td>${fmtWhen(t)}</td>${columns.map(([, c, , nf = nf0]) => `<td>${c[i] == null ? "–" : nf.format(c[i])}</td>`).join("")}</tr>`
+          : ""
+      )
       .join("");
     $("data-table").innerHTML = head + `<tbody>${body}</tbody>`;
   }
@@ -780,12 +967,17 @@
     return days;
   }
 
-  async function fetchDay(day, production) {
-    const response = await fetch(`/api/day?date=${encodeURIComponent(day)}&production=${production}`);
+  async function fetchJson(url) {
+    const response = await fetch(url);
     const json = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(json.error || `${response.status} ${response.statusText}`);
     return json;
   }
+
+  /** One day of PV and wind data */
+  const fetchDay = (day) => fetchJson(`/api/day?date=${encodeURIComponent(day)}`);
+  /** One day of production data */
+  const fetchProduction = (day) => fetchJson(`/api/production?date=${encodeURIComponent(day)}`);
 
   /** Day-ahead prices for the period, per day (days without prices carry an error) */
   async function fetchPrices(start, end) {
@@ -797,7 +989,7 @@
 
   /** Notes about the prices for the status line */
   function priceNotes() {
-    if (!pricesChecked() || !prices) return [];
+    if (!prices) return [];
     if (prices.loading) return ["Loading day-ahead prices… (ENTSO-E takes 10 to 20 seconds for days that are not cached)"];
     if (prices.error) return [`Day-ahead prices: ${prices.error}`];
     const missing = prices.days.filter((d) => d.error);
@@ -809,7 +1001,19 @@
 
   /** The status line of the last load, kept so that it can be redrawn when the prices arrive */
   let lastStatus = null;
-  const showStatus = () => lastStatus && setStatus(lastStatus.text, false, [...lastStatus.warnings, ...priceNotes()]);
+  const showStatus = () =>
+    lastStatus && setStatus(lastStatus.text, false, [...lastStatus.warnings, ...productionNotes(), ...priceNotes()]);
+
+  /** Notes about the production data for the status line */
+  function productionNotes() {
+    if (!payload) return [];
+    if (payload.productionLoading) {
+      return [`Loading production data… ${payload.productionDone} of ${payload.productionTotal} days (a few seconds per day that is not cached)`];
+    }
+    const byReason = new Map();
+    payload.productionFailed.forEach(({ day, error }) => byReason.set(error, [...(byReason.get(error) ?? []), day]));
+    return [...byReason].map(([reason, days]) => `No production data for ${dayRanges(days)}: ${reason}`);
+  }
 
   /** Applies fn to all items, at most `limit` at a time; the results are in the order of the items */
   async function mapWithConcurrency(items, limit, fn) {
@@ -825,51 +1029,51 @@
     return results;
   }
 
-  /** Concatenates the days that were retrieved. A skipped day between retrieved days becomes one sample without
-   *  values, so the charts show a gap instead of a line across the missing day. */
-  function combine(results) {
-    const base = results.find((r) => r.data).data;
-    const groups = ["pv", "wind", "production"].filter((g) => base[g]);
-    // gapMarkers: indices of the samples standing in for skipped days
-    const out = { timestamps: [], pv: null, wind: null, production: null, gapMarkers: new Set() };
-    groups.forEach((g) => (out[g] = Object.fromEntries(Object.keys(base[g]).map((k) => [k, []]))));
-    const appendNulls = (n) => groups.forEach((g) => Object.values(out[g]).forEach((arr) => arr.push(...Array(n).fill(null))));
+  /** A period without data: every series has a value per quarter hour of the period, null until its data arrives. The
+   *  quarter hours run from midnight to midnight in local time, so a day with a daylight saving time change has 92 or
+   *  100 of them. All time charts share this grid, so their data indices match (see chart()). */
+  function emptyPayload(start, end) {
+    const grid = [];
+    const stop = dayStartMs(addDays(end, 1));
+    for (let q = dayStartMs(start); q < stop; q += QUARTER_HOUR_MS) grid.push(q);
+    const nulls = (keys) => Object.fromEntries(keys.map((k) => [k, grid.map(() => null)]));
+    return {
+      start,
+      end,
+      grid,
+      gridIndex: new Map(grid.map((q, i) => [q, i])),
+      // The day (yyyy-MM-dd) of each quarter hour
+      gridDays: grid.map((q) => isoDay(new Date(q - new Date(q).getTimezoneOffset() * 60_000))),
+      pv: nulls(PV_WIND_KEYS),
+      wind: nulls(PV_WIND_KEYS),
+      production: nulls(PRODUCTION_KEYS),
+      // The days with production data, and the progress of retrieving it
+      productionDays: new Set(),
+      productionLoading: false,
+      productionDone: 0,
+      productionTotal: 0,
+      productionFailed: [],
+    };
+  }
 
-    let gapDay = null;
-    for (const { day, data } of results) {
-      if (!data) {
-        if (out.timestamps.length && gapDay == null) gapDay = day;
-        continue;
-      }
-      if (gapDay != null) {
-        out.gapMarkers.add(out.timestamps.length);
-        out.timestamps.push(`${gapDay}T00:00:00`);
-        appendNulls(1);
-        gapDay = null;
-      }
-      out.timestamps.push(...data.timestamps);
-      groups.forEach((g) =>
-        Object.entries(out[g]).forEach(([k, arr]) => arr.push(...(data[g]?.[k] ?? Array(data.timestamps.length).fill(null))))
-      );
-    }
-    return out;
+  /** Puts the columns of a day's response (see DayJson and ProductionJson) on the grid of the period of p */
+  function place(p, target, columns, timestamps) {
+    timestamps.forEach((s, j) => {
+      const i = p.gridIndex.get(Date.parse(s));
+      if (i == null) return;
+      Object.keys(target).forEach((k) => {
+        if (columns[k]) target[k][i] = columns[k][j];
+      });
+    });
   }
 
   async function load() {
+    applyDateLimits();
     const start = $("date").value;
     const end = $("end-date").value || start;
-    const production = $("production").checked;
     if (!start) return;
 
     if (end < start) return setStatus("The end date is before the start date", true);
-    if (end > maxDate()) {
-      return setStatus(
-        production
-          ? "Production data is only available up to today: uncheck “Production by fuel type” to see forecasts"
-          : `Forecasts are available up to ${FORECAST_DAYS} days ahead`,
-        true
-      );
-    }
     const days = daysOf(start, end);
     if (days.length > MAX_PERIOD_DAYS) return setStatus(`A period can have at most ${MAX_PERIOD_DAYS} days (this one has ${days.length})`, true);
 
@@ -884,15 +1088,16 @@
       url.searchParams.set("date", start);
       url.searchParams.set("end", end);
     }
-    url.searchParams.set("production", production);
-    if (PRICES_ENABLED) url.searchParams.set("prices", pricesChecked());
+    // Earlier versions of the page had checkboxes for these
+    url.searchParams.delete("production");
+    url.searchParams.delete("prices");
     history.replaceState(null, "", url);
 
     // Prices are retrieved in one request, alongside the Elia days; they are shown when they arrive
     const id = ++loadId;
     zoomedDay = null;
     zoomed = false;
-    prices = pricesChecked() ? { start, end, loading: true } : null;
+    prices = PRICES_ENABLED ? { start, end, loading: true } : null;
     lastStatus = null;
     if (prices) {
       fetchPrices(start, end)
@@ -908,21 +1113,26 @@
         });
     }
 
+    // Only the days a source can have data for are requested: PV and wind (with forecasts) from their start, production
+    // from its start up to today. Production data takes 12 requests per day: it is retrieved after PV and wind.
+    const pvWindDays = days.filter((day) => day >= PV_WIND_START);
+    const productionDays = days.filter((day) => day >= PRODUCTION_START && day <= today());
+    const next = emptyPayload(start, end);
+    next.productionLoading = productionDays.length > 0;
+    next.productionTotal = productionDays.length;
+
     const submit = $("controls").querySelector("button[type=submit]");
     submit.disabled = true;
     let done = 0;
     const progress = () =>
-      setStatus(
-        days.length === 1
-          ? production ? "Loading… (production data takes a few seconds)" : "Loading…"
-          : `Loading… ${done} of ${days.length} days` + (production ? " (production data takes a few seconds per day)" : "")
-      );
+      setStatus(pvWindDays.length > 1 ? `Loading PV and wind data… ${done} of ${pvWindDays.length} days` : "Loading…");
     progress();
+    let results;
     try {
       // A day that cannot be retrieved is skipped with a warning
-      const results = await mapWithConcurrency(days, PARALLELISM, async (day) => {
+      results = await mapWithConcurrency(pvWindDays, PARALLELISM, async (day) => {
         try {
-          return { day, data: await fetchDay(day, production) };
+          return { day, data: await fetchDay(day) };
         } catch (e) {
           return { day, error: e.message };
         } finally {
@@ -930,56 +1140,84 @@
           progress();
         }
       });
-      const failed = results.filter((r) => r.error);
-      if (failed.length === results.length) {
-        throw new Error(failed.length === 1 ? failed[0].error : `No data for any day of this period (${failed[0].error})`);
-      }
-
-      if (id !== loadId) return;
-      payload = combine(results);
-      renderedId = id;
-      showPeriod(start, end);
-      showHeading(prices != null);
-      multiDay = days.length > 1;
-      render();
-      const period = multiDay ? `${fmtLongDate(start)} – ${fmtLongDate(end)}, ${days.length} days` : fmtLongDate(start);
-      const samples = results.reduce((n, r) => n + (r.data ? r.data.timestamps.length : 0), 0);
-      // Days of which nothing was measured (yet): the charts show only forecasts
-      const forecastOnly = results
-        .filter((r) => r.data && r.data.pv.measured.every((v) => v == null) && r.data.wind.measured.every((v) => v == null))
-        .map((r) => r.day);
-      lastStatus = {
-        text: `${period} — ${samples} samples` + (forecastOnly.length ? ` · forecast only: ${dayRanges(forecastOnly)}` : ""),
-        warnings: [...(dateNote ? [dateNote] : []), ...failed.map((r) => `Skipped ${fmtLongDate(r.day)}: ${r.error}`)],
-      };
-      showStatus();
-      dateNote = null;
-    } catch (e) {
-      if (id !== loadId) return;
-      setStatus(e.message, true);
     } finally {
       submit.disabled = false;
     }
+    if (id !== loadId) return;
+
+    results.filter((r) => r.data).forEach(({ data }) => {
+      place(next, next.pv, data.pv, data.timestamps);
+      place(next, next.wind, data.wind, data.timestamps);
+    });
+    payload = next;
+    renderedId = id;
+    showPeriod(start, end);
+    showHeading(prices != null);
+    multiDay = days.length > 1;
+    render();
+    const failed = results.filter((r) => r.error);
+    // Days of which nothing was measured (yet): the charts show only forecasts
+    const forecastOnly = results
+      .filter((r) => r.data && r.data.pv.measured.every((v) => v == null) && r.data.wind.measured.every((v) => v == null))
+      .map((r) => r.day);
+    lastStatus = {
+      text:
+        (multiDay ? `${fmtLongDate(start)} – ${fmtLongDate(end)}, ${days.length} days` : fmtLongDate(start)) +
+        (forecastOnly.length ? ` · forecast only: ${dayRanges(forecastOnly)}` : ""),
+      warnings: [...(dateNote ? [dateNote] : []), ...failed.map((r) => `Skipped ${fmtLongDate(r.day)}: ${r.error}`)],
+    };
+    showStatus();
+    dateNote = null;
+
+    if (!productionDays.length) return;
+    const productionResults = await mapWithConcurrency(productionDays, PARALLELISM, async (day) => {
+      try {
+        return { day, data: await fetchProduction(day) };
+      } catch (e) {
+        return { day, error: e.message };
+      } finally {
+        if (id === loadId) {
+          next.productionDone++;
+          showStatus();
+        }
+      }
+    });
+    if (id !== loadId) return;
+    productionResults.filter((r) => r.data).forEach(({ day, data }) => {
+      place(next, next.production, data.production, data.timestamps);
+      next.productionDays.add(day);
+    });
+    next.productionFailed = productionResults.filter((r) => r.error);
+    next.productionLoading = false;
+    render();
+    showStatus();
   }
 
   const today = () => isoDay(new Date(Date.now() - new Date().getTimezoneOffset() * 60_000));
 
-  /** The last day that can be shown: today with production data, otherwise up to FORECAST_DAYS later (forecasts) */
-  const maxDate = () => ($("production").checked ? today() : addDays(today(), FORECAST_DAYS));
+  /** The last day that can be shown: FORECAST_DAYS after today (forecasts only) */
+  const maxDate = () => addDays(today(), FORECAST_DAYS);
 
   /** A note for the next status line, e.g. that the dates were moved */
   let dateNote = null;
 
-  /** Sets the date pickers' limit; dates past it (after checking production) are moved back to it */
+  /** Sets the date pickers' limits; dates outside them (e.g. after moving the period) are moved inside */
   function applyDateLimits() {
     const max = maxDate();
-    $("date").max = max;
-    $("end-date").max = max;
+    ["date", "end-date"].forEach((id) => {
+      $(id).min = EARLIEST_DATE;
+      $(id).max = max;
+    });
     if ($("end-date").value > max) {
       $("end-date").value = max;
       if ($("date").value > max) $("date").value = max;
-      dateNote = "Production data is only available up to today: the period was moved to end today";
+      dateNote = `Forecasts reach up to ${FORECAST_DAYS} days ahead: the period was moved to end on ${fmtLongDate(max)}`;
       aroundToday = false;
+    }
+    if ($("date").value && $("date").value < EARLIEST_DATE) {
+      $("date").value = EARLIEST_DATE;
+      if ($("end-date").value < EARLIEST_DATE) $("end-date").value = EARLIEST_DATE;
+      dateNote = `There is no data before ${fmtLongDate(EARLIEST_DATE)}: the period was moved to start on that day`;
     }
   }
 
@@ -1015,6 +1253,7 @@
       const visible = !entry.isIntersecting;
       bar.classList.toggle("visible", visible);
       bar.inert = !visible;
+      if (visible) charts["chart-timeline-mini"]?.resize();
     }).observe($("controls"));
     $("sticky-prev").addEventListener("click", () => shiftPeriod(-1));
     $("sticky-next").addEventListener("click", () => shiftPeriod(1));
@@ -1041,13 +1280,8 @@
   /** The period is the preset around today (until the dates are changed) */
   let aroundToday = false;
 
-  /** Sets the period from 3 days ago to 4 days ahead. Production data only exists up to today, so it is switched off;
-   *  the days ahead show forecasts (and prices up to tomorrow). */
+  /** Sets the period from 3 days ago to 4 days ahead: the days ahead show forecasts (and prices up to tomorrow) */
   function setAroundToday() {
-    if ($("production").checked) {
-      $("production").checked = false;
-      dateNote = "Production data is only available up to today: switched off to show forecasts for the coming days";
-    }
     applyDateLimits();
     $("date").value = addDays(today(), -AROUND_TODAY.before);
     $("end-date").value = addDays(today(), AROUND_TODAY.after);
@@ -1097,12 +1331,8 @@
     yesterday.setDate(yesterday.getDate() - 1);
     $("date").value = params.get("date") || isoDay(new Date(yesterday.getTime() - yesterday.getTimezoneOffset() * 60_000));
     $("end-date").value = params.get("end") || $("date").value;
-    if (params.has("production")) $("production").checked = params.get("production") === "true";
-    if (PRICES_ENABLED && params.has("prices")) $("prices").checked = params.get("prices") === "true";
     if (params.get("view") === "today") setAroundToday();
     else applyDateLimits();
-    // Checking production limits the period to today; unchecking it allows forecasts
-    $("production").addEventListener("change", applyDateLimits);
 
     // Moving the start date past the end date moves the end date along, keeping a valid period
     $("date").addEventListener("change", () => {

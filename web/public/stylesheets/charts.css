@@ -129,7 +129,6 @@ h2 { font-size: 15px; margin: 0; }
 /* Filters: one row above the charts */
 .controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; }
 .field { display: flex; flex-direction: column; gap: 2px; color: var(--text-secondary); font-size: 12px; }
-.checkbox { display: flex; gap: 6px; align-items: center; height: 34px; padding: 0 4px; }
 
 input[type="date"], .button {
   height: 34px;
@@ -185,6 +184,11 @@ input[type="date"], .button {
 .card.wide { grid-column: 1 / -1; }
 .chart { height: 300px; width: 100%; }
 .chart.tall { height: 420px; }
+
+/* Data availability: a row per source, above the tiles; a short version in the sticky bar */
+.timeline-card { margin-bottom: 12px; }
+.chart.timeline { height: 150px; }
+.timeline-mini { flex: 1; min-width: 120px; max-width: 480px; height: 26px; }
 
 .table-card { margin-top: 12px; padding-bottom: 14px; }
 .table-card summary { cursor: pointer; font-weight: 600; }

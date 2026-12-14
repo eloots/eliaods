@@ -197,3 +197,47 @@ class EliaCacheSuite extends munit.FunSuite:
       assertEquals(missing(3), "1.5", "the forecast is still reported")
       assert(!csv.head.contains("nan"), csv.head)
    }
+
+   /** The production data of a day cached with production data */
+   private def productionOf(data: EliaAgregateData): EliaProductionData =
+      data.flatMap((ts, sample) => sample.eliaProductionElementsO.map(ts -> _))
+
+   private def assertSameProduction(obtained: Option[EliaProductionData], expected: EliaProductionData)(using
+       munit.Location) =
+      assertEquals(
+        obtained.map(_.toVector.sortBy(_._1).map(_.toString)),
+        Some(expected.toVector.sortBy(_._1).map(_.toString)))
+
+   tempDir.test("production data on its own round-trips") { dir =>
+      val cache = EliaCache(Success(dir))
+      val production = productionOf(sampleData(day, withProduction = true))
+      assertEquals(cache.writeProduction(day, "Belgium", production), Success(()))
+      assertSameProduction(cache.readProduction(day, "Belgium"), production)
+      assertEquals(cache.readProduction(day.plusDays(1), "Belgium"), None)
+      assertEquals(cache.read(day, "Belgium", withProduction = false), None, "no PV and wind data was cached")
+   }
+
+   tempDir.test("production data is also read from a day cached with production data") { dir =>
+      val cache = EliaCache(Success(dir))
+      val data = sampleData(day, withProduction = true)
+      assertEquals(cache.write(day, "Belgium", data, withProduction = true), Success(()))
+      assertSameProduction(cache.readProduction(day, "Belgium"), productionOf(data))
+   }
+
+   tempDir.test("a day cached without production data does not serve production data") { dir =>
+      val cache = EliaCache(Success(dir))
+      assertEquals(
+        cache.write(day, "Belgium", sampleData(day, withProduction = false), withProduction = false),
+        Success(()))
+      assertEquals(cache.readProduction(day, "Belgium"), None)
+   }
+
+   test("production data is complete when the day ended a day ago, with all samples or settled") {
+      val production = productionOf(sampleData(day, withProduction = true))
+      assert(EliaCache.isProductionComplete(day, production, today = day.plusDays(2)))
+      assert(!EliaCache.isProductionComplete(day, production, today = day.plusDays(1)), "yesterday")
+      assert(!EliaCache.isProductionComplete(day, production.tail, today = day.plusDays(2)), "a recent gap")
+      val settled = day.plusDays(EliaCache.MeasurementSettleDays + 1)
+      assert(EliaCache.isProductionComplete(day, production.tail, today = settled), "an older gap is permanent")
+      assert(!EliaCache.isProductionComplete(day, Map.empty, today = settled), "no data at all")
+   }

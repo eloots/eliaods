@@ -229,22 +229,40 @@ toont ze als gaten in de productiegrafiek.
 ## Webapplicatie (Apache ECharts)
 
 Het subproject `web` is een Play-applicatie die dezelfde gegevens als interactieve
-grafieken toont: PV, wind en PV + wind (gemeten tegenover voorspeld), load factors en de
-productiemix per energiebron.
+grafieken toont: PV, wind en PV + wind (gemeten tegenover voorspeld), load factors, de
+productiemix per energiebron en de day-aheadprijzen.
 
 Start ze zoals beschreven in [De `eliaods` webapplicatie
 uitvoeren](#de-eliaods-webapplicatie-uitvoeren) en surf naar <http://localhost:9000>. De
-periode (van/tot, hoogstens 31 dagen) en de keuze voor productiegegevens staan in de URL
-(bv. `/?date=2026-11-24&end=2026-11-30&production=true&prices=true`), zodat je een
-weergave als bladwijzer kunt bewaren.
+periode (van/tot, hoogstens 31 dagen) staat in de URL (bv.
+`/?date=2026-11-24&end=2026-11-30`), zodat je een weergave als bladwijzer kunt bewaren.
+Een periode begint ten vroegste op 1 januari 2020: Elia heeft geen gegevens van vóór die
+dag.
 
 ![De bovenkant van de pagina voor 9 tot 16 december 2025: de periodekeuze, de statusregel, de samenvattende tegels en de grafieken voor fotovoltaïsche energie en wind](docs/images/overview.png)
 
 Onder de titel staat de periodekeuze: de datums, ‹ en › om de periode met haar eigen
 lengte te verschuiven, -1M/+1M en -1Y/+1Y om ze een maand of een jaar te verschuiven,
-en -3d/+4d voor de dagen rond vandaag. De statusregel noemt de periode en haar aantal
-meetpunten. De tegels vatten de periode samen: de energie per bron met haar piek en
-voorspelling, de totale productie, de batterijopslag en de gemiddelde day-aheadprijs.
+en -3d/+4d voor de dagen rond vandaag. De statusregel noemt de periode en wat ontbreekt,
+zoals dagen die niet opgehaald konden worden. De tegels vatten de periode samen voor de
+bronnen met gegevens: de energie per bron met haar piek en voorspelling, de totale
+productie, de batterijopslag en de gemiddelde day-aheadprijs.
+
+### Beschikbaarheid van de gegevens
+
+De bronnen beginnen op verschillende datums: de productie per energiebron op 1 januari
+2020, PV en wind op 1 oktober 2020 en de day-aheadprijzen in 2015. Ze eindigen ook
+verschillend: de productiegegevens stoppen bij het laatste kwartier dat Elia gepubliceerd
+heeft, de prijzen bij morgen (gepubliceerd rond 14:00), en PV en wind gaan verder met
+voorspellingen. De pagina toont elke bron waar ze gegevens heeft.
+
+Boven de tegels toont een beschikbaarheidstijdlijn (de kaart "Data availability") per
+bron waar in de periode haar gegevens beschikbaar zijn, alleen voorspeld (gestreept) of
+niet beschikbaar. Een bron zonder gegevens in de periode heeft geen grafieken, en de
+beschikbaarheidstijdlijn toont waarom. Beweeg je er met de muis over, dan zie je voor elke
+bron de toestand op dat moment en hoe lang die duurt:
+
+![De beschikbaarheid van de gegevens in de weergave -3d/+4d: PV en wind gemeten tot vandaag en daarna voorspeld, productiegegevens tot vandaag, prijzen tot morgen](docs/images/availability.png)
 
 ### Grafieken
 
@@ -254,11 +272,10 @@ tijdlijn met haar waarden in alle grafieken:
 
 ![De muis op zaterdag 13 december 12:45 in de grafiek van fotovoltaïsche energie toont de tijdlijn en de waarden van dat moment ook in de grafieken voor wind, fotovoltaïsche energie + wind en de load factors](docs/images/linked-time.png)
 
-Met "Production by fuel type" aangevinkt toont de pagina ook de productiegegevens van
-Elia: de grafieken "All renewables + nuclear", "Fossil gas and oil" en "Production mix",
-en de tegels voor de totale productie en de batterijopslag. Productiegegevens worden
-alleen gepubliceerd voor wat al opgewekt is, dus met deze optie eindigt de periode
-hoogstens vandaag; vink ze uit om voorspellingen te zien (zie hieronder). De productiemix
+De productiegegevens van Elia verschijnen in de grafieken "All renewables + nuclear",
+"Fossil gas and oil" en "Production mix", en in de tegels voor de totale productie en de
+batterijopslag. Ze kosten 12 requests naar Elia per dag, dus ze worden na de gegevens van
+PV en wind opgehaald, en hun grafieken vullen zich zodra ze binnenkomen. De productiemix
 stapelt het opgewekte vermogen per energiebron. Opslag toont alleen het ontladen (Elia
 publiceert het laden niet); batterijopslag is gearceerd om ze te onderscheiden van de
 pompcentrales:
@@ -266,19 +283,20 @@ pompcentrales:
 ![De productiemix van 9 tot 16 december 2025, gestapeld per energiebron](docs/images/production-mix.png)
 
 Zodra de opties uit beeld gescrold zijn, houdt een compacte balk bovenaan de periode bij
-de hand: verschuif ze met ‹ en ›, of ga terug naar boven met "Options ↑":
+de hand: verschuif ze met ‹ en ›, of ga terug naar boven met "Options ↑". Ze bevat ook een
+korte versie van de beschikbaarheidstijdlijn, met dezelfde rijen:
 
-![De compacte balk bovenaan het venster, boven de grafieken: de periode, de knoppen om ze te verschuiven en "Options ↑"](docs/images/sticky-bar.png)
+![De compacte balk bovenaan het venster, boven de grafieken: de periode, de knoppen om ze te verschuiven, de korte beschikbaarheidstijdlijn en "Options ↑"](docs/images/sticky-bar.png)
 
 ### Voorspellingen
 
-Zonder productiegegevens kan de pagina ook dagen na vandaag tonen (alleen voorspellingen),
-tot 7 dagen vooruit. De weergave -3d/+4d, van drie dagen geleden tot vier dagen vooruit,
+De pagina kan ook dagen na vandaag tonen (alleen voorspellingen), tot 7 dagen vooruit. De
+weergave -3d/+4d, van drie dagen geleden tot vier dagen vooruit,
 toont de gemeten productie tot nu, gevolgd door de voorspellingen. Een dag die niet
 opgehaald kan worden, of waarvoor nog geen voorspelling is, wordt met een waarschuwing
 overgeslagen en als gat getoond.
 
-![De weergave -3d/+4d op 12 december 2026: fotovoltaïsche energie en wind gemeten tot die dag, voorspellingen voor de vier dagen erna](docs/images/forecast.png)
+![De weergave -3d/+4d op 15 december 2026: fotovoltaïsche energie en wind gemeten tot die dag, voorspellingen voor de vier dagen erna](docs/images/forecast.png)
 
 ### Day-aheadprijzen in de webapplicatie
 

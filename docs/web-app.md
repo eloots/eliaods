@@ -20,13 +20,22 @@ prices](#day-ahead-prices)).
 ## Retrieving Elia data
 
 The page retrieves a period day by day, so cached days are reused (see the README's
-[Cache](../README.md#cache)); a day that cannot be retrieved is skipped with a warning and
-shown as a gap.
+[Cache](../README.md#cache)): first the PV and wind data, then the production data, which
+takes 12 requests to Elia per day. A day that cannot be retrieved is skipped with a
+warning and shown as a gap.
+
+The sources start on different dates. Days before a source's first day are not requested,
+and the data availability timeline shows them as not available. No period can start
+before `eliaods.earliest-date`.
 
 | Setting | Default | |
 |---|---|---|
 | `eliaods.parallelism` | 4 | Days retrieved in parallel (1 = one day at a time); also the environment variable `ELIAODS_PARALLELISM` |
 | `eliaods.max-period-days` | 31 | Maximum number of days of a period |
+| `eliaods.earliest-date` | 2020-01-01 | The first day a period can start on: Elia has no data before it |
+| `eliaods.data-start.production` | 2020-01-01 | The first day of the production data (Elia dataset ods201) |
+| `eliaods.data-start.pv-wind` | 2020-10-01 | The first day of the PV and wind data |
+| `eliaods.data-start.prices` | 2015-10-05 | The first day of the day-ahead prices |
 
 The Elia queries use a blocking HTTP client, so they run on their own thread pool,
 `elia-dispatcher`, instead of Play's default execution context. Keep its `fixed-pool-size`
@@ -34,10 +43,9 @@ The Elia queries use a blocking HTTP client, so they run on their own thread poo
 
 ## Forecasts
 
-Without production data, the page can show days after today (forecasts only), up to
-`eliaods.forecast-days` (default 7) days ahead. Elia publishes PV forecasts about 10 days
-ahead and wind forecasts about 6 days ahead: a day without a wind forecast yet is skipped
-with a warning.
+The page can show days after today (forecasts only), up to `eliaods.forecast-days`
+(default 7) days ahead. Elia publishes PV forecasts about 10 days ahead and wind forecasts
+about 6 days ahead: a day without a wind forecast yet is skipped with a warning.
 
 ## Day-ahead prices
 
@@ -56,12 +64,15 @@ prices (e.g. after tomorrow) are named in the status line.
 
 ## JSON API
 
-The page gets its data from two endpoints, which can also be used directly:
+The page gets its data from three endpoints, which can also be used directly:
 
-- `GET /api/day?date=yyyy-MM-dd&production=true|false`: the Elia data of a day, per
+- `GET /api/day?date=yyyy-MM-dd`: the PV and wind data of a day, per quarter of an hour
+- `GET /api/production?date=yyyy-MM-dd`: the production per fuel type of a day, per
   quarter of an hour
 - `GET /api/prices?start=yyyy-MM-dd&end=yyyy-MM-dd`: the day-ahead prices of a period, per
   day
+
+Before `eliaods.earliest-date` they answer 400; before the first day of their source, 404.
 
 ## Production use
 
@@ -86,5 +97,5 @@ python3 docs/screenshots.py http://localhost:9000 docs/images
 ```
 
 Chrome is expected at its macOS location; set the environment variable `CHROME` to use
-another one. All screenshots show 9 to 16 December 2025, except the forecast view, which
-shows the days around the day it is made.
+another one. All screenshots show 9 to 16 December 2025, except the forecast view and the
+data availability timeline, which show the days around the day they are made.
