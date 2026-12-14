@@ -6,30 +6,40 @@
 
 Met de CLI-applicatie kun je:
 
-- Productiegegevens van wind en fotovoltaïsche zonne-energie ophalen uit de Open Data-datasets van Elia. Deze datasets bevatten gegevens over de elektriciteitsmarkt in België.
-- Productiegegevens van andere energiebronnen (kernenergie, batterijopslag, waterkracht, ...) ophalen, eveneens uit de Open Data-datasets van Elia.
-- EPEX SPOT-elektriciteitsprijzen ophalen van de website van ENTSO-E. ENTSO-E publiceert deze informatie op Europees niveau. Deze applicatie gebruikt alleen de gegevens voor de Belgische markt.
+- Productiegegevens van wind en fotovoltaïsche zonne-energie ophalen uit de Open
+  Data-datasets van Elia. Deze datasets bevatten gegevens over de elektriciteitsmarkt in
+  België.
+- Productiegegevens van andere energiebronnen (kernenergie, batterijopslag, waterkracht,
+  ...) ophalen, eveneens uit de Open Data-datasets van Elia.
+- EPEX SPOT-elektriciteitsprijzen ophalen van de website van ENTSO-E. ENTSO-E publiceert
+  deze informatie op Europees niveau. Deze applicatie gebruikt alleen de gegevens voor de
+  Belgische markt.
 
-Opgehaalde gegevens worden op schijf bewaard (de cache) voor periodes waarin de gegevens niet meer veranderen. Volgende requests voor gegevens in de cache zijn snel, omdat ze niet opnieuw online opgehaald moeten worden. Zie [Cache](#cache).
+Opgehaalde gegevens worden op schijf bewaard (de cache) voor periodes waarin de gegevens
+niet meer veranderen. Volgende requests voor gegevens in de cache zijn snel, omdat ze niet
+opnieuw online opgehaald moeten worden. Zie [Cache](#cache).
 
-Met de webapplicatie kun je de productie- en prijsgegevens eenvoudig opvragen en in verschillende grafieken bekijken.
+Met de webapplicatie kun je de productie- en prijsgegevens eenvoudig opvragen en in
+verschillende grafieken bekijken.
 
 ## De applicaties installeren en uitvoeren
 
 ### Een ENTSO-E API-sleutel aanvragen en beschikbaar maken voor `eliaods`
 
-Om de prijsgegevens van de ENTSO-E-webservice op te halen, heeft de applicatie een API-sleutel nodig. De sleutel
-is alleen nodig voor de day-aheadprijzen: de optie `-pr` van de CLI en de prijsgrafieken in de webapplicatie.
-Zonder sleutel werken beide, maar zonder prijzen.
+Om de prijsgegevens van de ENTSO-E-webservice op te halen, heeft de applicatie een
+API-sleutel nodig. De sleutel is alleen nodig voor de day-aheadprijzen: de optie `-pr` van
+de CLI en de prijsgrafieken in de webapplicatie. Zonder sleutel werken beide, maar zonder
+prijzen.
 
-Registreer je eerst op de website van ENTSO-E en vraag een API-sleutel aan. De instructies vind je hier:
-[Getting an API key for the ENTSO-E transparency platform](https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188-How-to-get-security-token)
+Registreer je eerst op de website van ENTSO-E en vraag een API-sleutel aan. De instructies
+vind je hier: [Getting an API key for the ENTSO-E transparency
+platform](https://transparencyplatform.zendesk.com/hc/en-us/articles/12845911031188-How-to-get-security-token)
 
-Maak de API-sleutel daarna beschikbaar via een omgevingsvariabele. Zet de sleutel eerst in een bestand dat
-alleen jij kunt lezen.
+Maak de API-sleutel daarna beschikbaar via een omgevingsvariabele. Zet de sleutel eerst in
+een bestand dat alleen jij kunt lezen.
 
-Dat doe je met de volgende stappen (macOS/Linux). Ze zijn geschreven voor zsh, de standaardshell van macOS; voor
-bash, zie de opmerking hieronder.
+Dat doe je met de volgende stappen (macOS/Linux). Ze zijn geschreven voor zsh, de
+standaardshell van macOS; voor bash, zie de opmerking hieronder.
 
 ```bash
 $ mkdir -p ~/.config/entsoe
@@ -47,17 +57,18 @@ Voeg tot slot de volgende regel toe aan `~/.zshrc`:
 
 Vanaf nu hebben nieuwe shells de omgevingsvariabele `ENTSOE_API_KEY` met de API-sleutel.
 
-Met bash lees je de sleutel in met `read -rsp "ENTSO-E API key: " key`, en voeg je de regel toe aan `~/.bashrc`.
+Met bash lees je de sleutel in met `read -rsp "ENTSO-E API key: " key`, en voeg je de
+regel toe aan `~/.bashrc`.
 
 ### De `eliaods` CLI uitvoeren
 
 Download de juiste versie (Linux/Windows/macOS) van de `eliaods`-applicatie van de
-[releases](https://github.com/eloots/eliaods/releases)-pagina op GitHub. Het is een native uitvoerbaar bestand:
-het heeft geen Java of sbt nodig.
+[releases](https://github.com/eloots/eliaods/releases)-pagina op GitHub. Het is een native
+uitvoerbaar bestand: het heeft geen Java of sbt nodig.
 
-Geef het gedownloade bestand op macOS en Linux de naam `eliaods` en maak het uitvoerbaar. Verwijder op macOS ook
-de quarantainemarkering die de browser heeft gezet: macOS weigert een gedownload programma uit te voeren dat niet
-ondertekend is.
+Geef het gedownloade bestand op macOS en Linux de naam `eliaods` en maak het uitvoerbaar.
+Verwijder op macOS ook de quarantainemarkering die de browser heeft gezet: macOS weigert
+een gedownload programma uit te voeren dat niet ondertekend is.
 
 ```bash
 $ mv ~/Downloads/eliaods-arm64-apple-darwin eliaods      # of eliaods-x86_64-pc-linux
@@ -65,10 +76,11 @@ $ chmod +x eliaods
 $ xattr -d com.apple.quarantine eliaods                  # alleen macOS
 ```
 
-Geef op Windows `eliaods-x86_64-pc-win32.exe` de naam `eliaods.exe`. Zet het uitvoerbare bestand in een map die
-in je `PATH` staat, zodat je het overal kunt uitvoeren.
+Geef op Windows `eliaods-x86_64-pc-win32.exe` de naam `eliaods.exe`. Zet het uitvoerbare
+bestand in een map die in je `PATH` staat, zodat je het overal kunt uitvoeren.
 
-Test de CLI door de hulptekst te tonen (`eliaods -v` toont de versie, die van de git-tag van de release komt):
+Test de CLI door de hulptekst te tonen (`eliaods -v` toont de versie, die van de git-tag
+van de release komt):
 
 ```bash
 $ ./eliaods --help
@@ -92,18 +104,19 @@ Other options:
 
 ### De `eliaods` webapplicatie uitvoeren
 
-De webapplicatie heeft Java (versie 25) nodig. Je kunt ze uitvoeren vanaf een release, waarvoor je verder niets
-nodig hebt, of vanaf de broncode, waarvoor je ook een kloon van deze repository en
-[sbt](https://www.scala-sbt.org) (Scala Build Tool) nodig hebt. Start ze vanuit een shell met de
-omgevingsvariabele `ENTSOE_API_KEY` om prijzen te zien.
+De webapplicatie heeft Java (versie 25) nodig. Je kunt ze uitvoeren vanaf een release,
+waarvoor je verder niets nodig hebt, of vanaf de broncode, waarvoor je ook een kloon van
+deze repository en [sbt](https://www.scala-sbt.org) (Scala Build Tool) nodig hebt. Start
+ze vanuit een shell met de omgevingsvariabele `ENTSOE_API_KEY` om prijzen te zien.
 
 #### Java installeren
 
-Java installeer je het makkelijkst met een pakketbeheerder zoals [SDKMAN](https://sdkman.io/install/). Volg
-gewoon de instructies op de site.
+Java installeer je het makkelijkst met een pakketbeheerder zoals
+[SDKMAN](https://sdkman.io/install/). Volg gewoon de instructies op de site.
 
-Na de installatie van SDKMAN installeer je Java 25 eenvoudig met `sdk install java` en een Java 25-versie: elke
-versie is goed. `sdk list java` toont de beschikbare versies; bijvoorbeeld voor Temurin 25.0.5.1+2:
+Na de installatie van SDKMAN installeer je Java 25 eenvoudig met `sdk install java` en een
+Java 25-versie: elke versie is goed. `sdk list java` toont de beschikbare versies;
+bijvoorbeeld voor Temurin 25.0.5.1+2:
 
 ```bash
 $ sdk install java 25.0.5.1+2-tem
@@ -120,8 +133,9 @@ OpenJDK 64-Bit Server VM Temurin-25.0.5.1+2 (build 25.0.5.1+2-LTS, mixed mode, s
 
 #### Vanaf een release
 
-Download `eliaods-web-<versie>.zip` van de [releases](https://github.com/eloots/eliaods/releases)-pagina, pak
-het uit en start de applicatie met een eigen geheim (minstens 32 bytes; zonder geheim weigert de applicatie te
+Download `eliaods-web-<versie>.zip` van de
+[releases](https://github.com/eloots/eliaods/releases)-pagina, pak het uit en start de
+applicatie met een eigen geheim (minstens 32 bytes; zonder geheim weigert de applicatie te
 starten):
 
 ```bash
@@ -130,37 +144,40 @@ $ export APPLICATION_SECRET=$(openssl rand -base64 48)
 $ bin/eliaods-web
 ```
 
-Op Windows stel je `APPLICATION_SECRET` in en voer je `bin\eliaods-web.bat` uit. Open daarna `localhost:9000` in
-een webbrowser.
+Op Windows stel je `APPLICATION_SECRET` in en voer je `bin\eliaods-web.bat` uit. Open
+daarna `localhost:9000` in een webbrowser.
 
 #### Vanaf de broncode
 
 Kloon deze repository: als je dit leest, kun je dat vast wel.
 
-Installeer sbt: met SDKMAN, dat je in de vorige stap hebt geïnstalleerd, is dat eenvoudig. Voer gewoon
-`sdk install sbt` uit.
+Installeer sbt: met SDKMAN, dat je in de vorige stap hebt geïnstalleerd, is dat eenvoudig.
+Voer gewoon `sdk install sbt` uit.
 
-Ga naar de hoofdmap van de gekloonde repository en voer `sbt web/run` uit. Open daarna `localhost:9000` in een
-webbrowser en begin de gegevens te verkennen.
+Ga naar de hoofdmap van de gekloonde repository en voer `sbt web/run` uit. Open daarna
+`localhost:9000` in een webbrowser en begin de gegevens te verkennen.
 
 ## Command line tool
 
 ### Periodes
 
-`-sd` en `-ed` (beide `yyyyMMdd`, de einddatum inbegrepen) kiezen een periode van hoogstens 31 dagen, bv.
+`-sd` en `-ed` (beide `yyyyMMdd`, de einddatum inbegrepen) kiezen een periode van
+hoogstens 31 dagen, bv.
 
 ```
 eliaods -sd 20261124 -ed 20261130 -ap
 ```
 
-Een periode wordt dag per dag opgehaald, zodat dagen in de cache hergebruikt worden; standaard worden 4 dagen
-tegelijk opgehaald (`-par 1` haalt één dag tegelijk op). Als de gegevens van een dag niet opgehaald kunnen
-worden, faalt het commando en noemt het die dag.
+Een periode wordt dag per dag opgehaald, zodat dagen in de cache hergebruikt worden;
+standaard worden 4 dagen tegelijk opgehaald (`-par 1` haalt één dag tegelijk op). Als de
+gegevens van een dag niet opgehaald kunnen worden, faalt het commando en noemt het die
+dag.
 
 ### Day-aheadprijzen
 
-`-pr` toont in de plaats daarvan de EPEX SPOT-day-aheadprijzen voor de Belgische biedzone, van het
-[ENTSO-E Transparency Platform](https://transparency.entsoe.eu), als een aparte CSV:
+`-pr` toont in de plaats daarvan de EPEX SPOT-day-aheadprijzen voor de Belgische biedzone,
+van het [ENTSO-E Transparency Platform](https://transparency.entsoe.eu), als een aparte
+CSV:
 
 ```
 eliaods -pr -sd 20250928 -ed 20251001
@@ -169,121 +186,138 @@ DateTime;DateTime UTC;Day-ahead price (EUR/MWh)
 ...
 ```
 
-Elke prijs geldt vanaf zijn tijdstip tot het volgende: tot 29 september 2025 zijn de prijzen per uur, vanaf
-30 september 2025 per kwartier, en ze worden in die resolutie getoond. De eerste kolom is Belgische tijd, de
-tweede UTC.
+Elke prijs geldt vanaf zijn tijdstip tot het volgende: tot 29 september 2025 zijn de
+prijzen per uur, vanaf 30 september 2025 per kwartier, en ze worden in die resolutie
+getoond. De eerste kolom is Belgische tijd, de tweede UTC.
 
-`-pr` heeft een ENTSO-E API-sleutel nodig: zie
-[Een ENTSO-E API-sleutel aanvragen](#een-entso-e-api-sleutel-aanvragen-en-beschikbaar-maken-voor-eliaods).
-Met `-ak` geef je de sleutel op de command line mee, maar dan komt hij in de geschiedenis van je shell terecht.
+`-pr` heeft een ENTSO-E API-sleutel nodig: zie [Een ENTSO-E API-sleutel
+aanvragen](#een-entso-e-api-sleutel-aanvragen-en-beschikbaar-maken-voor-eliaods). Met
+`-ak` geef je de sleutel op de command line mee, maar dan komt hij in de geschiedenis van
+je shell terecht.
 
-De prijzen voor morgen worden rond 14:00 gepubliceerd; de periode kan hoogstens morgen eindigen. ENTSO-E doet
-10 tot 20 seconden over een request, ongeacht de lengte ervan, dus alle dagen van een periode die niet in de
-cache zitten, worden in één request opgehaald. `-pr` kan niet gecombineerd worden met `-ap`.
+De prijzen voor morgen worden rond 14:00 gepubliceerd; de periode kan hoogstens morgen
+eindigen. ENTSO-E doet 10 tot 20 seconden over een request, ongeacht de lengte ervan, dus
+alle dagen van een periode die niet in de cache zitten, worden in één request opgehaald.
+`-pr` kan niet gecombineerd worden met `-ap`.
 
 ### Metingen die (nog) niet gepubliceerd zijn
 
-Elia publiceert voorspellingen vóór metingen: voor de rest van vandaag en voor dagen in de toekomst (PV ongeveer
-10 dagen vooruit, wind ongeveer 6 dagen vooruit) zijn er alleen voorspellingen. Metingen die niet gepubliceerd
-zijn, worden in de CSV-uitvoer als `nan` getoond (`-sd` mag een datum in de toekomst zijn; met `-ap` faalt zo'n
-dag, omdat er geen productiegegevens zijn). De geschiedenis van Elia bevat ook metingen die nooit gepubliceerd
-werden (bv. PV om 23:45 op 2024-10-15). Een ontbrekende PV-meting van een afgelopen kwartier 's nachts wordt als
-0 getoond, omdat zonnepanelen dan niets produceren; de nacht begint hier een uur na zonsondergang en eindigt een
-uur voor zonsopgang in België. Andere ontbrekende metingen worden als `nan` getoond. Een dag met zulke metingen
-komt pas in de cache als hij meer dan 7 dagen oud is: dan is een ontbrekende meting een blijvend gat.
+Elia publiceert voorspellingen vóór metingen: voor de rest van vandaag en voor dagen in de
+toekomst (PV ongeveer 10 dagen vooruit, wind ongeveer 6 dagen vooruit) zijn er alleen
+voorspellingen. Metingen die niet gepubliceerd zijn, worden in de CSV-uitvoer als `nan`
+getoond (`-sd` mag een datum in de toekomst zijn; met `-ap` faalt zo'n dag, omdat er geen
+productiegegevens zijn). De geschiedenis van Elia bevat ook metingen die nooit
+gepubliceerd werden (bv. PV om 23:45 op 2024-10-15). Een ontbrekende PV-meting van een
+afgelopen kwartier 's nachts wordt als 0 getoond, omdat zonnepanelen dan niets produceren;
+de nacht begint hier een uur na zonsondergang en eindigt een uur voor zonsopgang in
+België. Andere ontbrekende metingen worden als `nan` getoond. Een dag met zulke metingen
+komt pas in de cache als hij meer dan 7 dagen oud is: dan is een ontbrekende meting een
+blijvend gat.
 
 ### Omgaan met gaten in de productiegegevens
 
-In de productiegegevens van Elia (`-ap`) ontbreken af en toe enkele kwartieren voor alle energiebronnen. Zulke
-kwartieren worden in de productiekolommen van de CSV-uitvoer als `nan` getoond, in plaats van weggelaten of op 0
-gezet te worden. Een grafiek die op basis van de CSV gemaakt wordt, kan dan een gat tonen waar gegevens
-ontbreken, in plaats van een lijn die er recht overheen loopt of een val naar nul. Zo leest
-[pgfplots](https://ctan.org/pkg/pgfplots), een LaTeX-pakket om gegevens in documenten te plotten, de CSV-uitvoer
-rechtstreeks in (`\addplot table [col sep=semicolon]`); met de asoptie `unbounded coords=jump` onderbreekt het de
-lijn bij elke `nan`. De webapplicatie toont ze als gaten in de productiegrafiek.
+In de productiegegevens van Elia (`-ap`) ontbreken af en toe enkele kwartieren voor alle
+energiebronnen. Zulke kwartieren worden in de productiekolommen van de CSV-uitvoer als
+`nan` getoond, in plaats van weggelaten of op 0 gezet te worden. Een grafiek die op basis
+van de CSV gemaakt wordt, kan dan een gat tonen waar gegevens ontbreken, in plaats van een
+lijn die er recht overheen loopt of een val naar nul. Zo leest
+[pgfplots](https://ctan.org/pkg/pgfplots), een LaTeX-pakket om gegevens in documenten te
+plotten, de CSV-uitvoer rechtstreeks in (`\addplot table [col sep=semicolon]`); met de
+asoptie `unbounded coords=jump` onderbreekt het de lijn bij elke `nan`. De webapplicatie
+toont ze als gaten in de productiegrafiek.
 
 ## Webapplicatie (Apache ECharts)
 
-Het subproject `web` is een Play-applicatie die dezelfde gegevens als interactieve grafieken toont: PV, wind en
-PV + wind (gemeten tegenover voorspeld), load factors en de productiemix per energiebron.
+Het subproject `web` is een Play-applicatie die dezelfde gegevens als interactieve
+grafieken toont: PV, wind en PV + wind (gemeten tegenover voorspeld), load factors en de
+productiemix per energiebron.
 
-Start ze zoals beschreven in [De `eliaods` webapplicatie uitvoeren](#de-eliaods-webapplicatie-uitvoeren) en
-surf naar <http://localhost:9000>. De periode (van/tot, hoogstens 31 dagen) en de keuze voor productiegegevens
-staan in de URL (bv. `/?date=2026-11-24&end=2026-11-30&production=true&prices=true`), zodat je een weergave als
-bladwijzer kunt bewaren.
+Start ze zoals beschreven in [De `eliaods` webapplicatie
+uitvoeren](#de-eliaods-webapplicatie-uitvoeren) en surf naar <http://localhost:9000>. De
+periode (van/tot, hoogstens 31 dagen) en de keuze voor productiegegevens staan in de URL
+(bv. `/?date=2026-11-24&end=2026-11-30&production=true&prices=true`), zodat je een
+weergave als bladwijzer kunt bewaren.
 
 ![De bovenkant van de pagina voor 9 tot 16 december 2025: de periodekeuze, de statusregel, de samenvattende tegels en de grafieken voor fotovoltaïsche energie en wind](docs/images/overview.png)
 
-Onder de titel staat de periodekeuze: de datums, ‹ en › om de periode met haar eigen lengte te verschuiven,
--1M/+1M en -1Y/+1Y om ze een maand of een jaar te verschuiven, en -3d/+4d voor de dagen rond vandaag. De
-statusregel noemt de periode en haar aantal meetpunten. De tegels vatten de periode samen: de energie per bron
-met haar piek en voorspelling, de totale productie, de batterijopslag en de gemiddelde day-aheadprijs.
+Onder de titel staat de periodekeuze: de datums, ‹ en › om de periode met haar eigen
+lengte te verschuiven, -1M/+1M en -1Y/+1Y om ze een maand of een jaar te verschuiven,
+en -3d/+4d voor de dagen rond vandaag. De statusregel noemt de periode en haar aantal
+meetpunten. De tegels vatten de periode samen: de energie per bron met haar piek en
+voorspelling, de totale productie, de batterijopslag en de gemiddelde day-aheadprijs.
 
 ### Grafieken
 
-De grafieken van een periode kun je samen in- en uitzoomen (met de schuifbalk, of door in een grafiek te
-scrollen). Als je met de muis over een grafiek beweegt, verschijnt de tijdlijn met haar waarden in alle
-grafieken:
+De grafieken van een periode kun je samen in- en uitzoomen (met de schuifbalk, of door in
+een grafiek te scrollen). Als je met de muis over een grafiek beweegt, verschijnt de
+tijdlijn met haar waarden in alle grafieken:
 
 ![De muis op zaterdag 13 december 12:45 in de grafiek van fotovoltaïsche energie toont de tijdlijn en de waarden van dat moment ook in de grafieken voor wind, fotovoltaïsche energie + wind en de load factors](docs/images/linked-time.png)
 
-Met "Production by fuel type" aangevinkt toont de pagina ook de productiegegevens van Elia: de grafieken "All
-renewables + nuclear", "Fossil gas and oil" en "Production mix", en de tegels voor de totale productie en de
-batterijopslag. Productiegegevens worden alleen gepubliceerd voor wat al opgewekt is, dus met deze optie eindigt
-de periode hoogstens vandaag; vink ze uit om voorspellingen te zien (zie hieronder). De productiemix stapelt het
-opgewekte vermogen per energiebron. Opslag toont alleen het ontladen (Elia publiceert het laden niet);
-batterijopslag is gearceerd om ze te onderscheiden van de pompcentrales:
+Met "Production by fuel type" aangevinkt toont de pagina ook de productiegegevens van
+Elia: de grafieken "All renewables + nuclear", "Fossil gas and oil" en "Production mix",
+en de tegels voor de totale productie en de batterijopslag. Productiegegevens worden
+alleen gepubliceerd voor wat al opgewekt is, dus met deze optie eindigt de periode
+hoogstens vandaag; vink ze uit om voorspellingen te zien (zie hieronder). De productiemix
+stapelt het opgewekte vermogen per energiebron. Opslag toont alleen het ontladen (Elia
+publiceert het laden niet); batterijopslag is gearceerd om ze te onderscheiden van de
+pompcentrales:
 
 ![De productiemix van 9 tot 16 december 2025, gestapeld per energiebron](docs/images/production-mix.png)
 
-Zodra de opties uit beeld gescrold zijn, houdt een compacte balk bovenaan de periode bij de hand: verschuif ze
-met ‹ en ›, of ga terug naar boven met "Options ↑":
+Zodra de opties uit beeld gescrold zijn, houdt een compacte balk bovenaan de periode bij
+de hand: verschuif ze met ‹ en ›, of ga terug naar boven met "Options ↑":
 
 ![De compacte balk bovenaan het venster, boven de grafieken: de periode, de knoppen om ze te verschuiven en "Options ↑"](docs/images/sticky-bar.png)
 
 ### Voorspellingen
 
-Zonder productiegegevens kan de pagina ook dagen na vandaag tonen (alleen voorspellingen), tot 7 dagen vooruit.
-De weergave -3d/+4d, van drie dagen geleden tot vier dagen vooruit, toont de gemeten productie tot nu, gevolgd
-door de voorspellingen. Een dag die niet opgehaald kan worden, of waarvoor nog geen voorspelling is, wordt met
-een waarschuwing overgeslagen en als gat getoond.
+Zonder productiegegevens kan de pagina ook dagen na vandaag tonen (alleen voorspellingen),
+tot 7 dagen vooruit. De weergave -3d/+4d, van drie dagen geleden tot vier dagen vooruit,
+toont de gemeten productie tot nu, gevolgd door de voorspellingen. Een dag die niet
+opgehaald kan worden, of waarvoor nog geen voorspelling is, wordt met een waarschuwing
+overgeslagen en als gat getoond.
 
 ![De weergave -3d/+4d op 12 december 2026: fotovoltaïsche energie en wind gemeten tot die dag, voorspellingen voor de vier dagen erna](docs/images/forecast.png)
 
 ### Day-aheadprijzen in de webapplicatie
 
 Day-aheadprijzen worden getoond als de server een ENTSO-E API-sleutel heeft (zie
-[docs/web-app.nl.md](docs/web-app.nl.md#day-aheadprijzen)). Ze verschijnen in een eigen grafiek (een trapgrafiek:
-elke prijs geldt voor haar uur of kwartier), in een tegel met het gemiddelde (gewogen naar duur), het minimum en
-het maximum, en in een kolom van de gegevenstabel. ENTSO-E is traag, dus de prijzen verschijnen zodra ze
-binnenkomen, na de andere grafieken. Dagen zonder prijzen (bv. na morgen) worden in de statusregel genoemd.
+[docs/web-app.nl.md](docs/web-app.nl.md#day-aheadprijzen)). Ze verschijnen in een eigen
+grafiek (een trapgrafiek: elke prijs geldt voor haar uur of kwartier), in een tegel met
+het gemiddelde (gewogen naar duur), het minimum en het maximum, en in een kolom van de
+gegevenstabel. ENTSO-E is traag, dus de prijzen verschijnen zodra ze binnenkomen, na de
+andere grafieken. Dagen zonder prijzen (bv. na morgen) worden in de statusregel genoemd.
 
 ### Dagelijkse prijsstatistieken: focussen op een dag
 
-Een grafiek met dagelijkse prijsstatistieken toont per dag het bereik, het 20e tot 80e percentiel en de mediaan
-van de prijs. Klik je daar op een dag, dan tonen alle tijdgrafieken die dag (de gegevens van de hele periode
-blijven geladen); klik er opnieuw op, druk op Esc of gebruik "Show whole period" om de hele periode weer te zien.
+Een grafiek met dagelijkse prijsstatistieken toont per dag het bereik, het 20e tot 80e
+percentiel en de mediaan van de prijs. Klik je daar op een dag, dan tonen alle
+tijdgrafieken die dag (de gegevens van de hele periode blijven geladen); klik er opnieuw
+op, druk op Esc of gebruik "Show whole period" om de hele periode weer te zien.
 
 Een week day-aheadprijzen, naast hun dagelijkse statistieken:
 
 ![De day-aheadprijs van 9 tot 16 december 2025 en de dagelijkse statistieken, met de hint om op een dag te klikken](docs/images/zoom-period.png)
 
-Na een klik op zaterdag toont de prijsgrafiek, zoals alle tijdgrafieken, die dag; de statistieken tonen nog
-altijd de hele week, met de dag gemarkeerd:
+Na een klik op zaterdag toont de prijsgrafiek, zoals alle tijdgrafieken, die dag; de
+statistieken tonen nog altijd de hele week, met de dag gemarkeerd:
 
 ![De grafiek van de day-aheadprijs gefocust op zaterdag 13 december 2025, de dag gemarkeerd in de dagelijkse statistieken](docs/images/zoom-day.png)
 
 ### Meer over de webapplicatie
 
-Configuratie (parallel ophalen, lengte van de periode, dagen met voorspellingen, de ENTSO-E-sleutel), de JSON-API,
-de applicatie in productie draaien en deze schermafbeeldingen opnieuw maken: [docs/web-app.nl.md](docs/web-app.nl.md).
+Configuratie (parallel ophalen, lengte van de periode, dagen met voorspellingen, de
+ENTSO-E-sleutel), de JSON-API, de applicatie in productie draaien en deze
+schermafbeeldingen opnieuw maken: [docs/web-app.nl.md](docs/web-app.nl.md).
 
 ## Cache
 
-Gegevens van dagen die minstens een dag geleden geëindigd zijn (Belgische tijd) en volledig zijn (een PV- en
-windmeting voor elk kwartier), komen in de cache, zodat zo'n dag meteen opnieuw opgehaald kan worden. Elia
-publiceert gegevens met een vertraging tot enkele uren, dus de gegevens van vandaag en gisteren worden altijd bij
-Elia opgehaald. De command line tool en de webapplicatie delen de cache, die in de cachemap van het platform
+Gegevens van dagen die minstens een dag geleden geëindigd zijn (Belgische tijd) en
+volledig zijn (een PV- en windmeting voor elk kwartier), komen in de cache, zodat zo'n dag
+meteen opnieuw opgehaald kan worden. Elia publiceert gegevens met een vertraging tot
+enkele uren, dus de gegevens van vandaag en gisteren worden altijd bij Elia opgehaald. De
+command line tool en de webapplicatie delen de cache, die in de cachemap van het platform
 staat:
 
 | Platform | Map                                       |
@@ -293,13 +327,14 @@ staat:
 | Windows  | `%LOCALAPPDATA%\eloots\eliaods\cache`      |
 
 De map volgt de conventies van elk platform (via de bibliotheek
-[directories](https://github.com/dirs-dev/directories-jvm)), op basis van de identificatie van de applicatie:
-qualifier `org`, organisatie `eloots` en applicatie `eliaods`, zoals in de pakketnaam `org.eloots.eliaods` (zie
-`EliaCache.platformDirectory`). Ze is voor elke gebruiker dezelfde; alleen de thuismap (`~`, `%LOCALAPPDATA%`)
-verschilt.
+[directories](https://github.com/dirs-dev/directories-jvm)), op basis van de identificatie
+van de applicatie: qualifier `org`, organisatie `eloots` en applicatie `eliaods`, zoals in
+de pakketnaam `org.eloots.eliaods` (zie `EliaCache.platformDirectory`). Ze is voor elke
+gebruiker dezelfde; alleen de thuismap (`~`, `%LOCALAPPDATA%`) verschilt.
 
-Elke dag is een JSON-bestand in `v2/<regio>/<yyyy-MM-dd>.json`. Day-aheadprijzen worden apart bewaard, in
-`prices-v1/BE/<yyyy-MM-dd>.json`, zodra een dag volledig is (gepubliceerde prijzen veranderen niet), dus ook die
-van morgen. Elia kan gepubliceerde gegevens herzien; om een dag opnieuw op te halen en de cache bij te werken,
-gebruik je `-rc` op de command line of voeg je `refresh=true` toe aan de request van de web-API. De cache
-leeg je door de map te verwijderen.
+Elke dag is een JSON-bestand in `v2/<regio>/<yyyy-MM-dd>.json`. Day-aheadprijzen worden
+apart bewaard, in `prices-v1/BE/<yyyy-MM-dd>.json`, zodra een dag volledig is
+(gepubliceerde prijzen veranderen niet), dus ook die van morgen. Elia kan gepubliceerde
+gegevens herzien; om een dag opnieuw op te halen en de cache bij te werken, gebruik je
+`-rc` op de command line of voeg je `refresh=true` toe aan de request van de web-API. De
+cache leeg je door de map te verwijderen.
