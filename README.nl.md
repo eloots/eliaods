@@ -296,7 +296,7 @@ toont de gemeten productie tot nu, gevolgd door de voorspellingen. Een dag die n
 opgehaald kan worden, of waarvoor nog geen voorspelling is, wordt met een waarschuwing
 overgeslagen en als gat getoond.
 
-![De weergave -3d/+4d op 15 december 2026: fotovoltaïsche energie en wind gemeten tot die dag, voorspellingen voor de vier dagen erna](docs/images/forecast.png)
+![De weergave -3d/+4d op 16 december 2026: fotovoltaïsche energie en wind gemeten tot die dag, voorspellingen voor de vier dagen erna](docs/images/forecast.png)
 
 ### Day-aheadprijzen in de webapplicatie
 

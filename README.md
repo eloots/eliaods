@@ -286,7 +286,7 @@ view, from three days ago to four days ahead, shows the measured output up to no
 by the forecasts. A day that cannot be retrieved, or has no forecast yet, is skipped with
 a warning and shown as a gap.
 
-![The -3d/+4d view on 15 December 2026: photovoltaic and wind measured up to that day, forecasts for the four days after](docs/images/forecast.png)
+![The -3d/+4d view on 16 December 2026: photovoltaic and wind measured up to that day, forecasts for the four days after](docs/images/forecast.png)
 
 ### Day-ahead prices
 
