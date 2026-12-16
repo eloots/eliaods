@@ -255,7 +255,7 @@ available, forecast only (dashed) or not available. A source without data in the
 has no charts, and the timeline shows why. Hovering the timeline names the state of each
 source at that moment and how long it lasts:
 
-![The data availability of the -3d/+4d view: PV and wind measured up to today and forecast after it, production data up to today, prices up to tomorrow](docs/images/availability.png)
+![The data availability of the -3d/+4d view: PV and wind measured up to today and forecast after it, production data up to today, prices up to the last day published](docs/images/availability.png)
 
 ### Charts
 

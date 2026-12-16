@@ -262,7 +262,7 @@ niet beschikbaar. Een bron zonder gegevens in de periode heeft geen grafieken, e
 beschikbaarheidstijdlijn toont waarom. Beweeg je er met de muis over, dan zie je voor elke
 bron de toestand op dat moment en hoe lang die duurt:
 
-![De beschikbaarheid van de gegevens in de weergave -3d/+4d: PV en wind gemeten tot vandaag en daarna voorspeld, productiegegevens tot vandaag, prijzen tot morgen](docs/images/availability.png)
+![De beschikbaarheid van de gegevens in de weergave -3d/+4d: PV en wind gemeten tot vandaag en daarna voorspeld, productiegegevens tot vandaag, prijzen tot en met de laatste gepubliceerde dag](docs/images/availability.png)
 
 ### Grafieken
 
