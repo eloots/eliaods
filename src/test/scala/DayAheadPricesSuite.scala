@@ -141,3 +141,14 @@ class DayAheadPricesSuite extends munit.FunSuite:
         result.get.map((day, prices) => day -> prices.get.resolutionMinutes),
         Vector(LocalDate(2025, 9, 28) -> 60, LocalDate(2025, 9, 29) -> 60, LocalDate(2025, 9, 30) -> 15))
    }
+
+   test("a period outside the days with prices is refused, with the reason") {
+      val today = LocalDate.parse("2026-12-16")
+      def check(start: String, end: String): Option[String] =
+         DayAheadPrices.outOfRange(LocalDate.parse(start), LocalDate.parse(end), today)
+
+      assertEquals(check("2015-01-05", "2015-01-06"), None)
+      assert(check("2015-01-04", "2015-01-06").exists(_.contains("start on 2015-01-05")))
+      assertEquals(check("2026-12-16", "2026-12-17"), None)
+      assert(check("2026-12-16", "2026-12-18").exists(_.contains("up to tomorrow (2026-12-17)")))
+   }

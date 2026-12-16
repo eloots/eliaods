@@ -91,7 +91,7 @@ Help options:
   -h, -help, --help  Print help message and exit
 
 Other options:
-  -sd, --start-date yyyyMMdd  Start date, default today (Belgian time)
+  -sd, --start-date yyyyMMdd  Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105
   -ed, --end-date yyyyMMdd    End date, included; default the start date. A period has at most 31 days
   -nh, --no-header            No header
   -ap, --add-production-data  Report overall production by source
@@ -171,7 +171,15 @@ eliaods -sd 20261124 -ed 20261130 -ap
 Een periode wordt dag per dag opgehaald, zodat dagen in de cache hergebruikt worden;
 standaard worden 4 dagen tegelijk opgehaald (`-par 1` haalt één dag tegelijk op). Als de
 gegevens van een dag niet opgehaald kunnen worden, faalt het commando en noemt het die
-dag.
+dag. Elia ververst de gegevens van vandaag en later om de paar minuten, en gedurende een
+twintigtal seconden ontbreken er dan dagen of zijn ze onvolledig: het commando vraagt zo'n
+dag opnieuw op, gedurende hoogstens 30 seconden per dataset.
+
+Een periode begint ten vroegste op 1 oktober 2020, de eerste dag van Elia's gegevens van
+PV en wind, ook met `-ap`: de productiegegevens beginnen op 1 januari 2020, maar worden
+samen met PV en wind getoond. Ze eindigt hoogstens 5 dagen na vandaag (voorspellingen),
+met `-ap` vandaag. Andere datums worden geweigerd, zonder Elia te contacteren. De
+day-aheadprijzen hebben [hun eigen grenzen](#day-aheadprijzen).
 
 ### Day-aheadprijzen
 
@@ -195,10 +203,11 @@ aanvragen](#een-entso-e-api-sleutel-aanvragen-en-beschikbaar-maken-voor-eliaods)
 `-ak` geef je de sleutel op de command line mee, maar dan komt hij in de geschiedenis van
 je shell terecht.
 
-De prijzen voor morgen worden rond 14:00 gepubliceerd; de periode kan hoogstens morgen
-eindigen. ENTSO-E doet 10 tot 20 seconden over een request, ongeacht de lengte ervan, dus
-alle dagen van een periode die niet in de cache zitten, worden in één request opgehaald.
-`-pr` kan niet gecombineerd worden met `-ap`.
+De prijzen beginnen op 5 januari 2015. De prijzen voor morgen worden rond 14:00
+gepubliceerd; de periode kan hoogstens morgen eindigen. ENTSO-E doet 10 tot 20 seconden
+over een request, ongeacht de lengte ervan, dus alle dagen van een periode die niet in de
+cache zitten, worden in één request opgehaald. `-pr` kan niet gecombineerd worden met
+`-ap`.
 
 ### Metingen die (nog) niet gepubliceerd zijn
 
@@ -236,8 +245,8 @@ Start ze zoals beschreven in [De `eliaods` webapplicatie
 uitvoeren](#de-eliaods-webapplicatie-uitvoeren) en surf naar <http://localhost:9000>. De
 periode (van/tot, hoogstens 31 dagen) staat in de URL (bv.
 `/?date=2026-11-24&end=2026-11-30`), zodat je een weergave als bladwijzer kunt bewaren.
-Een periode begint ten vroegste op 1 januari 2020: Elia heeft geen gegevens van vóór die
-dag.
+Een periode begint ten vroegste op 5 januari 2015, de eerste dag met day-aheadprijzen;
+zonder prijzen op 1 januari 2020, de eerste dag van Elia's gegevens.
 
 ![De bovenkant van de pagina voor 9 tot 16 december 2025: de periodekeuze, de statusregel, de samenvattende tegels en de grafieken voor fotovoltaïsche energie en wind](docs/images/overview.png)
 
@@ -251,10 +260,11 @@ productie, de batterijopslag en de gemiddelde day-aheadprijs.
 ### Beschikbaarheid van de gegevens
 
 De bronnen beginnen op verschillende datums: de productie per energiebron op 1 januari
-2020, PV en wind op 1 oktober 2020 en de day-aheadprijzen in 2015. Ze eindigen ook
-verschillend: de productiegegevens stoppen bij het laatste kwartier dat Elia gepubliceerd
-heeft, de prijzen bij morgen (gepubliceerd rond 14:00), en PV en wind gaan verder met
-voorspellingen. De pagina toont elke bron waar ze gegevens heeft.
+2020, PV en wind op 1 oktober 2020 en de day-aheadprijzen op 5 januari 2015. Ze eindigen
+ook verschillend: de productiegegevens stoppen bij het laatste kwartier dat Elia
+gepubliceerd heeft, de prijzen bij morgen (gepubliceerd rond 14:00), en PV en wind gaan
+verder met voorspellingen. De pagina toont elke bron waar ze gegevens heeft: vóór 2020
+alleen de prijzen.
 
 Boven de tegels toont een beschikbaarheidstijdlijn (de kaart "Data availability") per
 bron waar in de periode haar gegevens beschikbaar zijn, alleen voorspeld (gestreept) of
@@ -290,11 +300,11 @@ korte versie van de beschikbaarheidstijdlijn, met dezelfde rijen:
 
 ### Voorspellingen
 
-De pagina kan ook dagen na vandaag tonen (alleen voorspellingen), tot 7 dagen vooruit. De
-weergave -3d/+4d, van drie dagen geleden tot vier dagen vooruit,
-toont de gemeten productie tot nu, gevolgd door de voorspellingen. Een dag die niet
-opgehaald kan worden, of waarvoor nog geen voorspelling is, wordt met een waarschuwing
-overgeslagen en als gat getoond.
+De pagina kan ook dagen na vandaag tonen (alleen voorspellingen), tot 5 dagen vooruit. De
+weergave -3d/+4d, van drie dagen geleden tot vier dagen vooruit, toont de gemeten
+productie tot nu, gevolgd door de voorspellingen. Een dag die niet opgehaald kan worden,
+of waarvoor nog geen voorspelling is, wordt met een waarschuwing overgeslagen en als gat
+getoond.
 
 ![De weergave -3d/+4d op 16 december 2026: fotovoltaïsche energie en wind gemeten tot die dag, voorspellingen voor de vier dagen erna](docs/images/forecast.png)
 

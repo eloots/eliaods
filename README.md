@@ -91,7 +91,7 @@ Help options:
   -h, -help, --help  Print help message and exit
 
 Other options:
-  -sd, --start-date yyyyMMdd  Start date, default today (Belgian time)
+  -sd, --start-date yyyyMMdd  Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105
   -ed, --end-date yyyyMMdd    End date, included; default the start date. A period has at most 31 days
   -nh, --no-header            No header
   -ap, --add-production-data  Report overall production by source
@@ -170,7 +170,15 @@ eliaods -sd 20261124 -ed 20261130 -ap
 
 A period is retrieved day by day, so cached days are reused; by default 4 days are
 retrieved in parallel (`-par 1` retrieves one day at a time). If the data of a day cannot
-be retrieved, the command fails and names that day.
+be retrieved, the command fails and names that day. Elia refreshes the data of today and
+later every few minutes, and for some 20 seconds days are then missing or incomplete: the
+command asks for such a day again, for at most 30 seconds per dataset.
+
+A period starts on 1 October 2020 at the earliest, the first day of Elia's PV and wind
+data, also with `-ap`: production data starts on 1 January 2020, but is reported together
+with PV and wind. It ends at most 5 days after today (forecasts), with `-ap` today. Other
+dates are refused, without contacting Elia. Day-ahead prices have [their own
+limits](#day-ahead-prices).
 
 ### Day-ahead prices
 
@@ -192,10 +200,10 @@ resolution. The first column is Belgian time, the second UTC.
 key](#getting-an-entso-e-api-key-and-making-it-available-to-the-eliaods-application).
 `-ak` passes a key on the command line instead, but it then ends up in the shell history.
 
-Prices for tomorrow are published around 14:00; the period can end tomorrow at most.
-ENTSO-E takes 10 to 20 seconds per request, whatever its length, so all days of a period
-that are not cached are retrieved in a single request. `-pr` cannot be combined with
-`-ap`.
+Prices start on 5 January 2015. Prices for tomorrow are published around 14:00; the period
+can end tomorrow at most. ENTSO-E takes 10 to 20 seconds per request, whatever its length,
+so all days of a period that are not cached are retrieved in a single request. `-pr`
+cannot be combined with `-ap`.
 
 ### Measurements not published (yet)
 
@@ -231,7 +239,8 @@ Start it as described in [Running the `eliaods` web
 application](#running-the-eliaods-web-application) and browse to <http://localhost:9000>.
 The period (from/to, at most 31 days) is kept in the URL (e.g.
 `/?date=2026-11-24&end=2026-11-30`), so a view can be bookmarked. A period starts on
-1 January 2020 at the earliest: Elia has no data before that day.
+5 January 2015 at the earliest, the first day with day-ahead prices; without prices, on
+1 January 2020, the first day of Elia's data.
 
 ![The top of the page for 9 to 16 December 2025: the period controls, the status line, the summary tiles and the photovoltaic and wind charts](docs/images/overview.png)
 
@@ -245,10 +254,10 @@ day-ahead price.
 ### Data availability
 
 The sources start on different dates: production per fuel type on 1 January 2020, PV and
-wind on 1 October 2020, and day-ahead prices in 2015. They also end differently:
-production data stops at the last quarter of an hour Elia has published, prices at
-tomorrow (published around 14:00), and PV and wind continue as forecasts. The page shows
-each source where it has data.
+wind on 1 October 2020, and day-ahead prices on 5 January 2015. They also end
+differently: production data stops at the last quarter of an hour Elia has published,
+prices at tomorrow (published around 14:00), and PV and wind continue as forecasts. The
+page shows each source where it has data: before 2020, only the prices.
 
 Above the tiles, a timeline shows for each source where in the period its data is
 available, forecast only (dashed) or not available. A source without data in the period
@@ -281,7 +290,7 @@ of the data availability timeline, with the same rows:
 
 ### Forecasts
 
-The page can also show days after today (forecasts only), up to 7 days ahead. The -3d/+4d
+The page can also show days after today (forecasts only), up to 5 days ahead. The -3d/+4d
 view, from three days ago to four days ahead, shows the measured output up to now followed
 by the forecasts. A day that cannot be retrieved, or has no forecast yet, is skipped with
 a warning and shown as a gap.

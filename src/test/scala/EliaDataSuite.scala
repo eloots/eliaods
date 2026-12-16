@@ -41,6 +41,39 @@ class EliaDataSuite extends munit.FunSuite:
       assert(tooLong.failed.get.getMessage.contains(s"at most ${EliaData.MaxPeriodDays} days"), tooLong)
    }
 
+   test("a period outside the days Elia has data for is refused, with the reason") {
+      val today = LocalDate.parse("2026-12-16")
+      def check(start: String, end: String, production: Boolean = false): Option[String] =
+         EliaData.outOfRange(LocalDate.parse(start), LocalDate.parse(end), production, today)
+
+      assertEquals(check("2020-10-01", "2020-10-02", production = true), None)
+      assert(check("2020-09-30", "2020-10-02").exists(_.contains("start on 2020-10-01")))
+      assertEquals(check("2026-12-16", "2026-12-21"), None)
+      assert(check("2026-12-16", "2026-12-22").exists(_.contains("5 days ahead (2026-12-21)")))
+      assertEquals(check("2026-12-16", "2026-12-16", production = true), None)
+      assert(check("2026-12-16", "2026-12-17", production = true).exists(_.contains("up to today (2026-12-16)")))
+   }
+
+   test("an incomplete day is requested again, up to a maximum number of times") {
+      def sizes(results: Int*)(retries: Int): (Int, Int) =
+         var calls = 0
+         val result = EliaData.retryUntil[Int](_ >= 96, retries, pauseMillis = 0) {
+            calls += 1
+            results(calls - 1)
+         }
+         (result, calls)
+
+      assertEquals(sizes(96)(retries = 6), (96, 1))
+      assertEquals(sizes(0, 84, 96, 96)(retries = 6), (96, 3))
+      assertEquals(sizes(0, 0, 0, 96)(retries = 2), (0, 3))
+      assertEquals(sizes(0, 96)(retries = 0), (0, 1))
+   }
+
+   test("a day without any samples is reported as a day without data") {
+      val none = EliaData.checkConsistency(Success(Map.empty), Success(Map.empty), None)
+      assert(none.failed.get.isInstanceOf[EliaData.InconsistentDataException], none)
+   }
+
    tempDir.test("a period is the merge of its days, retrieved in parallel from the cache") { dir =>
       val cache = EliaCache(Success(dir))
       val period = EliaData.days(LocalDate.parse("2026-10-23"), LocalDate.parse("2026-10-27"))

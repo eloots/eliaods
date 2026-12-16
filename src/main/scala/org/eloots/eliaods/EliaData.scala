@@ -34,6 +34,23 @@ object EliaData:
    /** Maximum number of days in a period */
    val MaxPeriodDays = 31
 
+   /** The first day Elia has PV and wind data for. Its production data starts earlier (2020-01-01), but is reported
+     * together with PV and wind.
+     */
+   val FirstDay: LocalDate = LocalDate(2020, 10, 1)
+
+   /** Number of days after today that can be requested. Elia's wind forecasts reach about 6 days ahead: one day less,
+     * so that the last day has a forecast at any time of the day
+     */
+   val MaxForecastDays = 5
+
+   /** Elia refreshes its near-real-time datasets every few minutes by emptying and refilling them, in date order. This
+     * takes some 20 seconds, in which days are missing or incomplete: how often, and after how many milliseconds, to
+     * ask again.
+     */
+   private val RefreshRetries = 6
+   private val RefreshPauseMillis = 5000L
+
    /** Default number of days of a period that are retrieved in parallel */
    val DefaultParallelism = 4
 
@@ -71,6 +88,26 @@ object EliaData:
            IllegalArgumentException(
              s"A period can have at most $MaxPeriodDays days ($startDate - $endDate has ${period.size})"))
       else Success(period)
+
+   /** Why Elia cannot have data for the whole period, if so: it starts too early or ends too late */
+   def outOfRange(
+       startDate: LocalDate,
+       endDate: LocalDate,
+       addProductionData: Boolean,
+       today: LocalDate): Option[String] =
+      val lastDay = today.plusDays(MaxForecastDays)
+      if startDate.isBefore(FirstDay) then
+         Some(s"Elia's PV and wind data start on $FirstDay, the period starts on $startDate.")
+      else if addProductionData && endDate.isAfter(today) then
+         // Elia publishes production data afterwards only; for days after today it only publishes PV and wind forecasts
+         Some(
+           s"Production data (-ap) is only available up to today ($today), the period ends on $endDate. " +
+              "Without -ap, PV and wind forecasts can be reported for days after today.")
+      else if endDate.isAfter(lastDay) then
+         Some(
+           s"PV and wind forecasts can be reported up to $MaxForecastDays days ahead ($lastDay), " +
+              s"the period ends on $endDate.")
+      else None
 
    /** Retrieves the given days with `fetchDay`, up to `parallelism` days at the same time. Fails if any day fails: the
      * failure is a [[DayFetchException]] naming the first such day.
@@ -138,8 +175,21 @@ object EliaData:
             }
             fetched
 
+   /** The result of `fetch`, repeated up to `retries` times, after a pause, while it is not complete */
+   def retryUntil[A](complete: A => Boolean, retries: Int, pauseMillis: Long)(fetch: => A): A =
+      val result = fetch
+      if complete(result) || retries <= 0 then result
+      else
+         Thread.sleep(pauseMillis)
+         retryUntil(complete, retries - 1, pauseMillis)(fetch)
+
    def fetchFromElia(startDate: DateTime, region: String, addProductionData: Boolean): Try[EliaAgregateData] =
-      val pvData = QueriesPV.getData(
+      // Today and later days come from the datasets Elia refreshes: an incomplete day is most likely being refilled
+      val date = startDate.toLocalDate
+      val retries = if date.isBefore(LocalDate.now(EliaCache.BelgianTimeZone)) then 0 else RefreshRetries
+      val samples = EliaCache.expectedSamples(date)
+
+      def pvFromElia = QueriesPV.getData(
         startDate = startDate,
         region = region,
         orderBy = "datetime",
@@ -149,7 +199,7 @@ object EliaData:
         includeLinks = "false",
         include_app_metas = "false")
 
-      val windData = QueriesWind.getData(
+      def windFromElia = QueriesWind.getData(
         startDate = startDate,
         orderBy = "datetime",
         groupBy = "datetime",
@@ -158,6 +208,10 @@ object EliaData:
         limit = SamplesPerDay,
         includeLinks = "false",
         include_app_metas = "false")
+
+      def complete[A](data: Try[Map[DateTime, A]]): Boolean = data.fold(_ => true, _.size >= samples)
+      val pvData = retryUntil[Try[EliaPVData]](complete, retries, RefreshPauseMillis)(pvFromElia)
+      val windData = retryUntil[Try[EliaWindData]](complete, retries, RefreshPauseMillis)(windFromElia)
 
       val productionData = if addProductionData then
          Some(
@@ -193,7 +247,7 @@ object EliaData:
          _ <- productionKeySetO match
             case Some(productionKeySet) if pvKeySet != windData.keySet || !productionKeySet.exists(pvKeySet.contains) =>
                Failure(InconsistentDataException("No PV/Wind energy and production data found for the specified date"))
-            case None if pvKeySet != windData.keySet =>
+            case None if pvKeySet.isEmpty || pvKeySet != windData.keySet =>
                Failure(InconsistentDataException("No PV/Wind energy data found for the specified date"))
             case _ =>
                Success(())

@@ -37,13 +37,23 @@ class ChartsController @Inject() (
 
    private def configuredDate(key: String): LocalDate = LocalDate.parse(config.get[String](key))
 
-   /** Nothing can be shown before this date */
-   private val earliestDate = configuredDate("eliaods.earliest-date")
-
    /** The first day of each source: earlier days are not requested */
    private val pvWindStart = configuredDate("eliaods.data-start.pv-wind")
    private val productionStart = configuredDate("eliaods.data-start.production")
    private val pricesStart = configuredDate("eliaods.data-start.prices")
+
+   /** ENTSO-E API key: without it, there are no day-ahead prices */
+   private val entsoeApiKey: Option[String] =
+      config.getOptional[String]("eliaods.entsoe-api-key").map(_.trim).filter(_.nonEmpty)
+
+   /** Nothing can be shown before this date: the configured one, or the first day of the sources the page has if that
+     * is later (prices go back further than Elia's data, but need an API key)
+     */
+   private val earliestDate: LocalDate =
+      val firstDay = (Vector(pvWindStart, productionStart) ++ entsoeApiKey.map(_ => pricesStart)).reduce((a, b) =>
+         if b.isBefore(a) then b else a)
+      val configured = configuredDate("eliaods.earliest-date")
+      if configured.isBefore(firstDay) then firstDay else configured
 
    /** Why the day cannot be requested from a source starting at `sourceStart`, if it cannot: before the earliest date,
      * the request is invalid; before the source starts, there is no data
@@ -52,10 +62,6 @@ class ChartsController @Inject() (
       if date.isBefore(earliestDate) then Some(BadRequest(Json.obj("error" -> s"No data before $earliestDate")))
       else if date.isBefore(sourceStart) then Some(NotFound(Json.obj("error" -> s"$source data start on $sourceStart")))
       else None
-
-   /** ENTSO-E API key: without it, there are no day-ahead prices */
-   private val entsoeApiKey: Option[String] =
-      config.getOptional[String]("eliaods.entsoe-api-key").map(_.trim).filter(_.nonEmpty)
 
    /** Number of days of a period the web page retrieves in parallel */
    private val parallelism = config.get[Int]("eliaods.parallelism").max(1)

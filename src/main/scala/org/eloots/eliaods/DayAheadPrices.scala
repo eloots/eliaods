@@ -22,6 +22,9 @@ object DayAheadPrices:
    /** The Belgian bidding zone */
    val BiddingZone = "10YBE----------2"
 
+   /** The first day ENTSO-E has prices for the Belgian bidding zone for */
+   val FirstDay: LocalDate = LocalDate(2015, 1, 5)
+
    /** Environment variable with the ENTSO-E API key (security token) */
    val ApiKeyVariable = "ENTSOE_API_KEY"
 
@@ -58,6 +61,17 @@ object DayAheadPrices:
 
    /** The last day prices can be published for: tomorrow (Belgian time) */
    def lastPublishedDay(today: LocalDate = LocalDate.now(EliaCache.BelgianTimeZone)): LocalDate = today.plusDays(1)
+
+   /** Why there cannot be prices for the whole period, if so: it starts too early or ends too late */
+   def outOfRange(startDate: LocalDate, endDate: LocalDate, today: LocalDate): Option[String] =
+      val lastDay = lastPublishedDay(today)
+      if startDate.isBefore(FirstDay) then
+         Some(s"Day-ahead prices start on $FirstDay, the period starts on $startDate.")
+      else if endDate.isAfter(lastDay) then
+         Some(
+           s"Day-ahead prices are published up to tomorrow ($lastDay) at most, the period ends on $endDate. " +
+              "Prices for tomorrow are published around 14:00.")
+      else None
 
    /** The API key from the environment, if set */
    def apiKeyFromEnvironment: Option[String] = sys.env.get(ApiKeyVariable).map(_.trim).filter(_.nonEmpty)
