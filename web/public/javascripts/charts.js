@@ -711,6 +711,8 @@
 
     $("card-timeline").hidden = false;
     const option = baseOption(t, { yFormatter: undefined, valueFormatter: undefined });
+    // By default a tooltip follows the category axis, here the rows: make it follow the time, as in the other charts
+    const timelineTooltip = { ...option.tooltip, axisPointer: { ...option.tooltip.axisPointer, axis: "x" }, formatter };
     chart("chart-timeline").setOption(
       {
         ...option,
@@ -722,7 +724,7 @@
           lineStyle: { width: 8 },
           data: [STATES.available, STATES.forecast, STATES.none],
         },
-        tooltip: { ...option.tooltip, formatter },
+        tooltip: timelineTooltip,
         xAxis: { ...option.xAxis, min: grid[0], max: end },
         yAxis,
         dataZoom,
@@ -730,11 +732,24 @@
       },
       true
     );
+    // The bar is at the top of the window and too low for a tooltip, which ECharts would put above it, out of view:
+    // show it below the bar, within the width of the window. Only when the bar itself is hovered: with another chart
+    // hovered it would cover the charts, and the time line is enough.
+    const mini = $("chart-timeline-mini");
+    const belowBar = (point, _params, _dom, _rect, size) => {
+      const { left } = mini.getBoundingClientRect();
+      const maxX = window.innerWidth - left - size.contentSize[0] - 8;
+      return [Math.max(8 - left, Math.min(point[0] + 12, maxX)), size.viewSize[1] + 12];
+    };
     chart("chart-timeline-mini").setOption(
       {
         animation: false,
         grid: { left: 0, right: 0, top: 3, bottom: 3 },
-        tooltip: { ...option.tooltip, formatter },
+        tooltip: {
+          ...timelineTooltip,
+          formatter: (params) => (mini.matches(":hover") ? formatter(params) : ""),
+          position: belowBar,
+        },
         xAxis: { type: "time", min: grid[0], max: end, show: false },
         yAxis: { ...yAxis, show: false },
         dataZoom,
