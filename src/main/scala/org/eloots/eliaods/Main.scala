@@ -86,7 +86,7 @@ final case class Options(
     region: String = "Belgium",
     @Name("-sd")
     @ValueDescription("yyyyMMdd")
-    @HelpMessage("Start date, default today (Belgian time)")
+    @HelpMessage("Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105")
     startDate: Option[DateTime] = None,
     @Name("-ed")
     @ValueDescription("yyyyMMdd")
@@ -149,11 +149,7 @@ object Main extends Command[Options]:
          .orElse(DayAheadPrices.apiKeyFromEnvironment)
          .getOrElse(
            fail(s"-pr needs an ENTSO-E API key: set the environment variable ${DayAheadPrices.ApiKeyVariable}."))
-      val lastDay = DayAheadPrices.lastPublishedDay(today)
-      if endDate.isAfter(lastDay) then
-         fail(
-           s"Day-ahead prices are published up to tomorrow ($lastDay) at most, the period ends on $endDate. " +
-              "Prices for tomorrow are published around 14:00.")
+      DayAheadPrices.outOfRange(startDate, endDate, today).foreach(fail)
 
       DayAheadPrices.fetchPeriod(startDate, endDate, apiKey, options.refreshCache) match {
          case Success(days) =>
@@ -168,12 +164,7 @@ object Main extends Command[Options]:
       }
 
    private def runElia(options: Options, startDate: LocalDate, endDate: LocalDate, today: LocalDate): Unit =
-      // Elia publishes production data afterwards only; for days after today it only publishes PV and wind forecasts
-      if options.addProductionData && endDate.isAfter(today) then
-         System.err.println(
-           s"Production data (-ap) is only available up to today ($today), the period ends on $endDate. " +
-              "Without -ap, PV and wind forecasts can be reported for days after today.")
-         System.exit(-1)
+      EliaData.outOfRange(startDate, endDate, options.addProductionData, today).foreach(fail)
 
       EliaData.fetchPeriod(
         startDate,
@@ -187,11 +178,10 @@ object Main extends Command[Options]:
                   .formatResultsAgregate(value, options.noHeader, options.addProductionData)
                   .mkString("\n")}""")
          case Failure(EliaData.DayFetchException(date, reason: EliaData.InconsistentDataException)) =>
-            System.err.println(s"$date: ${reason.getMessage()}")
-            System.exit(-1)
-         case Failure(reason: IllegalArgumentException) =>
-            System.err.println(reason.getMessage())
-            System.exit(-1)
+            fail(s"$date: ${reason.getMessage}")
+         case Failure(EliaData.DayFetchException(date, reason)) =>
+            // E.g. a network problem. The exception itself, as its message alone can be unclear or missing
+            fail(s"$date: retrieving the data from Elia failed: $reason")
          case Failure(reason) =>
-            println(reason.getMessage()); println(reason.getCause())
+            fail(reason.getMessage)
       }

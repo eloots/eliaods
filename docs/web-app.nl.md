@@ -24,18 +24,25 @@ De pagina haalt een periode dag per dag op, zodat dagen in de cache hergebruikt 
 de productiegegevens, die 12 requests naar Elia per dag kosten. Een dag die niet opgehaald
 kan worden, wordt met een waarschuwing overgeslagen en als gat getoond.
 
+Elia ververst zijn bijna-realtime datasets om de paar minuten. Gedurende een twintigtal
+seconden ontbreken vandaag en de dagen erna dan, of zijn ze onvolledig. Zo'n dag wordt om
+de 5 seconden opnieuw opgevraagd, gedurende hoogstens 30 seconden per dataset, zodat het
+laden iets langer kan duren.
+
 De bronnen beginnen op verschillende datums. Dagen vóór de eerste dag van een bron worden
 niet opgevraagd, en de beschikbaarheidstijdlijn toont ze als niet beschikbaar. Geen
-periode kan vóór `eliaods.earliest-date` beginnen.
+periode kan vóór `eliaods.earliest-date` beginnen, of vóór de eerste dag van alle bronnen
+als die later valt: zonder ENTSO-E API-sleutel zijn er geen prijzen en begint een periode
+ten vroegste op 1 januari 2020.
 
 | Instelling | Standaard | |
 |---|---|---|
 | `eliaods.parallelism` | 4 | Aantal dagen dat tegelijk opgehaald wordt (1 = één dag tegelijk); ook de omgevingsvariabele `ELIAODS_PARALLELISM` |
 | `eliaods.max-period-days` | 31 | Maximaal aantal dagen van een periode |
-| `eliaods.earliest-date` | 2020-01-01 | De eerste dag waarop een periode kan beginnen: Elia heeft geen gegevens van daarvoor |
+| `eliaods.earliest-date` | 2015-01-05 | De eerste dag waarop een periode kan beginnen, als een bron dan al gegevens heeft |
 | `eliaods.data-start.production` | 2020-01-01 | De eerste dag van de productiegegevens (Elia-dataset ods201) |
 | `eliaods.data-start.pv-wind` | 2020-10-01 | De eerste dag van de gegevens van PV en wind |
-| `eliaods.data-start.prices` | 2015-10-05 | De eerste dag van de day-aheadprijzen |
+| `eliaods.data-start.prices` | 2015-01-05 | De eerste dag van de day-aheadprijzen |
 
 De requests naar Elia gebruiken een blokkerende HTTP-client en draaien daarom op een eigen
 threadpool, `elia-dispatcher`, in plaats van op de standaard execution context van Play.
@@ -45,7 +52,7 @@ van een periode parallel opgehaald worden.
 ## Voorspellingen
 
 De pagina kan dagen na vandaag tonen (alleen voorspellingen), tot `eliaods.forecast-days`
-(standaard 7) dagen vooruit. Elia publiceert PV-voorspellingen ongeveer 10 dagen vooruit
+(standaard 5) dagen vooruit. Elia publiceert PV-voorspellingen ongeveer 10 dagen vooruit
 en windvoorspellingen ongeveer 6 dagen vooruit: een dag zonder windvoorspelling wordt met
 een waarschuwing overgeslagen.
 
@@ -76,8 +83,10 @@ gebruiken:
 - `GET /api/prices?start=yyyy-MM-dd&end=yyyy-MM-dd`: de day-aheadprijzen van een periode,
   per dag
 
-Vóór `eliaods.earliest-date` antwoorden ze met 400; vóór de eerste dag van hun bron met
-404.
+Vóór de eerste dag waarop een periode kan beginnen (zie [Gegevens van Elia
+ophalen](#gegevens-van-elia-ophalen)) antwoorden ze met 400. Daarna, maar vóór de eerste
+dag van hun bron, antwoorden `/api/day` en `/api/production` met 404, en geeft
+`/api/prices` voor elke dag zonder prijzen de reden.
 
 ## In productie
 
