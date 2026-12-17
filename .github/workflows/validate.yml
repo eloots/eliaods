@@ -6,6 +6,9 @@ on:
 
   pull_request:
 
+  # Called by release.yml: a release is only built when these checks pass
+  workflow_call:
+
 permissions:
   contents: read
 
