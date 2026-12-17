@@ -26,6 +26,9 @@ jobs:
           - os: windows-latest
             artifact: eliaods-x86_64-pc-win32.exe
             local_path: target/native-image/eliaods.exe
+          - os: ubuntu-24.04-arm
+            artifact: eliaods-aarch64-pc-linux
+            local_path: target/native-image/eliaods
 
     steps:
       - uses: actions/checkout@v7
@@ -45,6 +48,14 @@ jobs:
         run: choco install unzip --no-progress -y
       - uses: sbt/setup-sbt@v1
       - run: java --version
+
+      - name: Check glibc requirement (max 2.36 = Bookworm)
+        if: matrix.os == 'ubuntu-24.04-arm'
+        shell: bash
+        run: |
+          v=$(objdump -T target/native-image/eliaods | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          echo "Requires $v"
+          [ "$(printf '%s\n' "$v" GLIBC_2.36 | sort -V | tail -1)" = GLIBC_2.36 ]
 
       - name: Setup Windows C++ toolchain
         uses: ilammy/msvc-dev-cmd@v1
