@@ -35,7 +35,13 @@ class EliaDataSuite extends munit.FunSuite:
            PVMonitoredCapacity = 1.0,
            PVLoadFactor = date.getDayOfMonth.toDouble)
          val wind: EliaWindDataElements =
-            (windMeasured = 1.0, windMostRecentForecast = 1.0, windMonitoredCapacity = 1.0, windLoadFactor = 1.0)
+            (
+              windMeasured = 1.0,
+              windMeasuredOffshore = 0.5,
+              windMeasuredOnshore = 0.5,
+              windMostRecentForecast = 1.0,
+              windMonitoredCapacity = 1.0,
+              windLoadFactor = 1.0)
          ts -> ((pv, wind, None))
       }.toMap
 

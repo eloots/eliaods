@@ -72,7 +72,9 @@ prices (e.g. after tomorrow) are named in the status line.
 
 The page gets its data from three endpoints, which can also be used directly:
 
-- `GET /api/day?date=yyyy-MM-dd`: the PV and wind data of a day, per quarter of an hour
+- `GET /api/day?date=yyyy-MM-dd`: the PV and wind data of a day, per quarter of an hour.
+  Measured wind is given as a total and split into offshore and onshore; the split is null
+  for days cached by a version that did not store it yet (`&refresh=true` retrieves it)
 - `GET /api/production?date=yyyy-MM-dd`: the production per fuel type of a day, per
   quarter of an hour
 - `GET /api/prices?start=yyyy-MM-dd&end=yyyy-MM-dd`: the day-ahead prices of a period, per

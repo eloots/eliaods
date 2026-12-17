@@ -16,6 +16,7 @@ package org.eloots.eliaods
 import scala.util.{Success, Try}
 
 import sttp.client4.quick.*
+import ujson.Value
 import scala.xml.NodeSeq
 
 import com.github.nscala_time.time.Imports.*
@@ -85,22 +86,35 @@ object QueriesWind:
       for {
          responseWind <- Try(getRequest.send().body)
          responseWindJson = ujson.read(responseWind)
-         dataWind: EliaWindData = (for {
-            row <- responseWindJson("results").arr
-            sampleDateTime = DateTime.parse(row("datetime").str)
-            // The sum of the measurements of all wind farms is 0 when none of them was published (yet): count them
-            windMeasured =
-               if row.obj.get("windMeasuredCount").exists(_.num == 0) then Double.NaN
-               else measuredValue(row("windMeasured"))
-            windMonitoredCapacity = valueOrNaN(row("windMonitoredCapacity"))
-            windMostRecentForecast = valueOrNaN(row("windMostRecentForecast"))
-         } yield sampleDateTime -> (
-           windMeasured = windMeasured,
-           windMostRecentForecast = windMostRecentForecast,
-           windMonitoredCapacity = windMonitoredCapacity,
-           windLoadFactor = windMeasured / windMonitoredCapacity)).toMap
+         dataWind = fromRows(responseWindJson("results").arr.toVector)
       } yield dataWind
    end getDataFrom
+
+   /** The wind data per sample time, from a row for offshore and one for onshore wind. The totals are sums of the
+     * values that are available, and NaN when none is.
+     */
+   def fromRows(rows: Vector[Value]): EliaWindData =
+      // The sum of the measurements of the wind farms is 0 when none of them was published (yet): count them
+      def measured(row: Value): Double =
+         if row.obj.get("windMeasuredCount").exists(_.num == 0) then Double.NaN
+         else measuredValue(row("windMeasured"))
+
+      rows.groupBy(row => DateTime.parse(row("datetime").str)).map { (sampleDateTime, parts) =>
+         def total(value: Value => Double): Double =
+            parts.map(value).filterNot(_.isNaN).reduceOption(_ + _).getOrElse(Double.NaN)
+         def measuredPart(name: String): Double =
+            parts.find(_("offshoreonshore").strOpt.contains(name)).fold(Double.NaN)(measured)
+
+         val windMeasured = total(measured)
+         val windMonitoredCapacity = total(row => valueOrNaN(row("windMonitoredCapacity")))
+         sampleDateTime -> (
+           windMeasured = windMeasured,
+           windMeasuredOffshore = measuredPart("Offshore"),
+           windMeasuredOnshore = measuredPart("Onshore"),
+           windMostRecentForecast = total(row => valueOrNaN(row("windMostRecentForecast"))),
+           windMonitoredCapacity = windMonitoredCapacity,
+           windLoadFactor = windMeasured / windMonitoredCapacity)
+      }
 
    def getElement(xml: NodeSeq, key: String): String =
       (xml \\ key).text

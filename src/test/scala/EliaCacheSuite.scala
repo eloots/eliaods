@@ -37,7 +37,13 @@ class EliaCacheSuite extends munit.FunSuite:
            PVMonitoredCapacity = 1000.0,
            PVLoadFactor = i / 1000.0)
          val wind: EliaWindDataElements =
-            (windMeasured = 0.0, windMostRecentForecast = 1.25, windMonitoredCapacity = 6000.0, windLoadFactor = 0.0)
+            (
+              windMeasured = 0.0,
+              windMeasuredOffshore = 2.0,
+              windMeasuredOnshore = 3.0,
+              windMostRecentForecast = 1.25,
+              windMonitoredCapacity = 6000.0,
+              windLoadFactor = 0.0)
          val production: Option[EliaProductionDataElements] =
             if withProduction then
                Some(
@@ -173,7 +179,13 @@ class EliaCacheSuite extends munit.FunSuite:
                val wind = s.eliaWindDataElement
                ts -> ((
                  (pv.PVMeasured * Double.NaN, pv.PVMostRecentForecast, pv.PVMonitoredCapacity, Double.NaN),
-                 (Double.NaN, wind.windMostRecentForecast, wind.windMonitoredCapacity, Double.NaN),
+                 (
+                   Double.NaN,
+                   Double.NaN,
+                   Double.NaN,
+                   wind.windMostRecentForecast,
+                   wind.windMonitoredCapacity,
+                   Double.NaN),
                  s.eliaProductionElementsO))
             else ts -> s
          }
@@ -253,4 +265,20 @@ class EliaCacheSuite extends munit.FunSuite:
       val settled = day.plusDays(EliaCache.MeasurementSettleDays + 1)
       assert(EliaCache.isProductionComplete(day, production.tail, today = settled), "an older gap is permanent")
       assert(!EliaCache.isProductionComplete(day, Map.empty, today = settled), "no data at all")
+   }
+
+   tempDir.test("a file without offshore and onshore wind can still be read") { dir =>
+      val cache = EliaCache(Success(dir))
+      cache.write(day, "Belgium", sampleData(day, withProduction = false), withProduction = false).get
+      val file = cache.file(day, "Belgium").get
+      val json = ujson.read(Files.readString(file))
+      json("samples").arr.foreach { sample =>
+         sample("wind").obj.remove("measuredOffshore"): Unit
+         sample("wind").obj.remove("measuredOnshore"): Unit
+      }
+      Files.writeString(file, ujson.write(json)): Unit
+      val winds = cache.read(day, "Belgium", withProduction = false).get.values.map(_.eliaWindDataElement)
+      assertEquals(winds.size, EliaCache.expectedSamples(day))
+      assert(winds.forall(wind => wind.windMeasured == 0.0))
+      assert(winds.forall(wind => wind.windMeasuredOffshore.isNaN && wind.windMeasuredOnshore.isNaN))
    }

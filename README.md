@@ -227,7 +227,8 @@ where data is missing, instead of a line drawn straight across it or a drop to z
 example, [pgfplots](https://ctan.org/pkg/pgfplots), a LaTeX package for plotting data in
 documents, reads the CSV output directly (`\addplot table [col sep=semicolon]`); with the
 axis option `unbounded coords=jump`, it interrupts the line at each `nan`. The web
-application shows them as gaps in the production chart.
+application shows them as gaps in the production charts; the production mix fills them
+with the measured wind and solar power, if available.
 
 ## Web application (Apache ECharts)
 
@@ -281,6 +282,11 @@ type. Storage only shows discharging (Elia does not publish charging); battery s
 hatched to set it apart from pumped hydro storage:
 
 ![The production mix of 9 to 16 December 2025, stacked by fuel type](docs/images/production-mix.png)
+
+Elia publishes production data hours later than its PV and wind measurements. Where there
+is no production data (yet), the production mix continues with the measured offshore wind,
+onshore wind and solar power, in a faded shade. These are not counted in the total
+production tile, nor in the production columns of the data table.
 
 Once the options have scrolled out of view, a compact bar at the top keeps the period at
 hand: move it with ‹ and ›, or go back up with "Options ↑". It also has a short version

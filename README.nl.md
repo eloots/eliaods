@@ -233,7 +233,8 @@ lijn die er recht overheen loopt of een val naar nul. Zo leest
 [pgfplots](https://ctan.org/pkg/pgfplots), een LaTeX-pakket om gegevens in documenten te
 plotten, de CSV-uitvoer rechtstreeks in (`\addplot table [col sep=semicolon]`); met de
 asoptie `unbounded coords=jump` onderbreekt het de lijn bij elke `nan`. De webapplicatie
-toont ze als gaten in de productiegrafiek.
+toont ze als gaten in de productiegrafieken; de productiemix vult ze op met het gemeten
+vermogen van wind en zon, als dat beschikbaar is.
 
 ## Webapplicatie (Apache ECharts)
 
@@ -291,6 +292,11 @@ publiceert het laden niet); batterijopslag is gearceerd om ze te onderscheiden v
 pompcentrales:
 
 ![De productiemix van 9 tot 16 december 2025, gestapeld per energiebron](docs/images/production-mix.png)
+
+Elia publiceert productiegegevens uren later dan zijn metingen van PV en wind. Waar er
+(nog) geen productiegegevens zijn, loopt de productiemix door met het gemeten vermogen van
+wind op zee, wind op land en zon, in een fletsere tint. Dat vermogen telt niet mee in de
+tegel voor de totale productie, en ook niet in de productiekolommen van de gegevenstabel.
 
 Zodra de opties uit beeld gescrold zijn, houdt een compacte balk bovenaan de periode bij
 de hand: verschuif ze met ‹ en ›, of ga terug naar boven met "Options ↑". Ze bevat ook een

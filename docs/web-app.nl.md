@@ -77,7 +77,10 @@ statusregel genoemd.
 De pagina haalt haar gegevens op bij drie endpoints, die je ook rechtstreeks kunt
 gebruiken:
 
-- `GET /api/day?date=yyyy-MM-dd`: de gegevens van PV en wind voor een dag, per kwartier
+- `GET /api/day?date=yyyy-MM-dd`: de gegevens van PV en wind voor een dag, per kwartier.
+  De gemeten wind staat er als totaal in en opgesplitst in wind op zee en op land; die
+  opsplitsing is null voor dagen in de cache van een versie die ze nog niet bewaarde
+  (`&refresh=true` haalt ze op)
 - `GET /api/production?date=yyyy-MM-dd`: de productie per energiebron voor een dag, per
   kwartier
 - `GET /api/prices?start=yyyy-MM-dd&end=yyyy-MM-dd`: de day-aheadprijzen van een periode,
