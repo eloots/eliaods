@@ -20,8 +20,14 @@ type EliaPVDataElements =
    (PVMeasured: Double, PVMostRecentForecast: Double, PVMonitoredCapacity: Double, PVLoadFactor: Double)
 type EliaPVData = Map[DateTime, EliaPVDataElements]
 
-type EliaWindDataElements =
-   (windMeasured: Double, windMostRecentForecast: Double, windMonitoredCapacity: Double, windLoadFactor: Double)
+// windMeasured is the total; its offshore and onshore parts are NaN when they are not known (e.g. in older cache files)
+type EliaWindDataElements = (
+    windMeasured: Double,
+    windMeasuredOffshore: Double,
+    windMeasuredOnshore: Double,
+    windMostRecentForecast: Double,
+    windMonitoredCapacity: Double,
+    windLoadFactor: Double)
 type EliaWindData = Map[DateTime, EliaWindDataElements]
 
 type EliaAgregateDataElements = (

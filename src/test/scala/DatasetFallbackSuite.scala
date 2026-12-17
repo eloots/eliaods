@@ -15,6 +15,8 @@ class DatasetFallbackSuite extends munit.FunSuite:
       Map(
         ts -> (
           windMeasured = Double.NaN,
+          windMeasuredOffshore = Double.NaN,
+          windMeasuredOnshore = Double.NaN,
           windMostRecentForecast = 1.0,
           windMonitoredCapacity = capacity,
           windLoadFactor = 0.0))

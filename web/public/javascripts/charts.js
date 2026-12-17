@@ -8,6 +8,12 @@
 
   const $ = (id) => document.getElementById(id);
   const cssVar = (name) => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+  // A faded shade: the given share of a colour on a background, both as #rrggbb
+  const blend = (color, background, share) => {
+    const channel = (hex, i) => parseInt(hex.slice(1 + 2 * i, 3 + 2 * i), 16);
+    const mixed = [0, 1, 2].map((i) => Math.round(channel(color, i) * share + channel(background, i) * (1 - share)));
+    return `rgb(${mixed.join(", ")})`;
+  };
   // A fill of the given colour with diagonal stripes of the surface colour, as an ECharts pattern
   const hatch = (color, stripe) => {
     const size = 8;
@@ -31,11 +37,13 @@
   // Colour follows the entity: PV is always series-1, wind series-2, PV + wind the primary ink.
   // The production stack (bottom to top) and its colour assignment were validated for
   // colour-vision-deficiency separation of adjacent fills in light and dark mode.
+  // Wind and solar are at the bottom: they continue where there is no production data (see mixContinuation).
+  // Nuclear next to "Other" is just below the target for that separation: the edge between the fills sets them apart.
   const PRODUCTION_GROUPS = [
-    { name: "Nuclear",          color: "--series-4", fields: ["nuclear"] },
     { name: "Wind offshore",    color: "--series-3", fields: ["windOffshore"] },
     { name: "Wind onshore",     color: "--series-2", fields: ["windOnshore"] },
     { name: "Solar",            color: "--series-1", fields: ["solar"] },
+    { name: "Nuclear",          color: "--series-4", fields: ["nuclear"] },
     { name: "Other (incl. run-of-river hydro)", color: "--series-8", fields: ["other", "hydroRunOfRiver"] },
     { name: "Biomass & waste",  color: "--series-7", fields: ["biomass", "waste"] },
     { name: "Fossil (gas, oil)", color: "--series-5", fields: ["fossilGas", "fossilOil"] },
@@ -47,6 +55,7 @@
   const FOSSIL_FIELDS = ["fossilGas", "fossilOil"];
   // The series of /api/day (for PV and for wind) and of /api/production
   const PV_WIND_KEYS = ["measured", "forecast", "capacity", "loadFactor"];
+  const WIND_KEYS = [...PV_WIND_KEYS, "measuredOffshore", "measuredOnshore"];
   const PRODUCTION_KEYS = [...ALL_PRODUCTION_FIELDS, "allRenewables", "allRenewablesAndNuclear"];
 
   // From conf/application.conf, via the page (see index.scala.html)
@@ -211,6 +220,43 @@
   /** The period has production data */
   const hasProduction = () => PRODUCTION_KEYS.some((k) => payload.production[k].some((v) => v != null));
 
+  const WIND_FIELDS = ["windOffshore", "windOnshore"];
+  const CONTINUED = "continued-"; // the start of the ids of the series that continue the production mix
+
+  /** Measured wind and solar power for the quarter hours without production data, which Elia publishes hours later than
+   * its PV and wind measurements: { shown: [boolean], any, offshore, onshore, windTotal, solar }. The production values
+   * next to such a stretch are included, so that the areas join up; shown is false for them. windTotal is for the
+   * quarter hours of which only the total is known (days cached before offshore and onshore wind were told apart). */
+  function mixContinuation() {
+    const { pv, wind, production } = payload;
+    const published = payload.grid.map((_, i) => PRODUCTION_KEYS.some((k) => production[k][i] != null));
+    // Only where all bands have a value: a missing one would make those above it drop. Offshore and onshore wind are
+    // either both known or both unknown.
+    const shown = published.map(
+      (p, i) =>
+        !payload.productionLoading &&
+        !p &&
+        pv.measured[i] != null &&
+        wind.measured[i] != null &&
+        (wind.measuredOffshore[i] == null) === (wind.measuredOnshore[i] == null)
+    );
+    const onlyTotal = shown.map((s, i) => s && wind.measuredOffshore[i] == null);
+    // The values where the band applies, and the production next to it
+    const band = (applies, measured, fields) =>
+      applies.map((a, i) =>
+        a ? measured[i] : published[i] && (applies[i - 1] || applies[i + 1]) ? sumFields(production, fields, i) : null
+      );
+    const split = shown.map((s, i) => s && !onlyTotal[i]);
+    return {
+      shown,
+      any: shown.includes(true),
+      offshore: band(split, wind.measuredOffshore, ["windOffshore"]),
+      onshore: band(split, wind.measuredOnshore, ["windOnshore"]),
+      windTotal: onlyTotal.includes(true) ? band(onlyTotal, wind.measured, WIND_FIELDS) : null,
+      solar: band(shown, pv.measured, ["solar"]),
+    };
+  }
+
   const showLoading = (c, t, text) => c.showLoading({ text, color: t.muted, textColor: t.muted, maskColor: "transparent" });
 
   function render() {
@@ -273,7 +319,11 @@
     // Production data arrives after PV and wind: its charts wait for it
     const productionCharts = ["chart-renewables-nuclear", "chart-fossil", "chart-production"];
     const productionShown = payload.productionLoading || hasProduction();
-    ["card-renewables-nuclear", "card-fossil", "card-production"].forEach((id) => ($(id).hidden = !productionShown));
+    ["card-renewables-nuclear", "card-fossil"].forEach((id) => ($(id).hidden = !productionShown));
+    // The production mix also has something to show when only PV and wind were measured, e.g. early in the day
+    const continuation = mixContinuation();
+    $("card-production").hidden = !productionShown && !continuation.any;
+    $("production-mix-continued").hidden = !continuation.any;
     if (productionShown) {
       const fossilColor = cssVar(PRODUCTION_GROUPS.find((g) => g.name.startsWith("Fossil")).color);
       // Same value as the CSV column "Production All Renewables And Nuclear"; total production gives the context
@@ -302,9 +352,20 @@
         },
         true
       );
+    }
 
+    if (productionShown || continuation.any) {
       // Filled areas: a filled legend icon (their outline is the surface colour)
       const productionOption = baseOption(t, mwOpts);
+      // Where the mix is continued, the tooltip only has wind and solar; elsewhere, only the production data
+      const formatMix = productionOption.tooltip.formatter;
+      productionOption.tooltip.formatter = (params) =>
+        formatMix(
+          params.filter((p) => {
+            const isContinued = p.seriesId.startsWith(CONTINUED);
+            return isContinued === continuation.shown[p.dataIndex] && !(isContinued && p.value[1] == null);
+          })
+        );
       // Tall enough icons to show the hatching of a hatched group
       const areaFill = (g) => (g.hatched ? hatch(cssVar(g.color), t.surface) : cssVar(g.color));
       productionOption.legend = {
@@ -315,12 +376,42 @@
         itemStyle: {},
         data: PRODUCTION_GROUPS.map((g) => ({ name: g.name, itemStyle: { color: areaFill(g) } })),
       };
+      // The continuation, in a faded shade. Its series have the names of the production series, so they share a legend
+      // entry; a wind total has its own, in the wind colour of the other charts.
+      const continued = (id, name, colorName, values) => {
+        const color = blend(cssVar(colorName), t.surface, 0.45);
+        return {
+          id: CONTINUED + id,
+          name,
+          type: "line",
+          stack: "continued",
+          data: points(ts, values),
+          showSymbol: false,
+          symbolSize: 8,
+          lineStyle: { width: 1, color: t.surface },
+          areaStyle: { color, opacity: 1 },
+          itemStyle: { color },
+          emphasis: { focus: "series" },
+        };
+      };
+      const continuedSeries = continuation.any
+        ? [
+            continued("offshore", "Wind offshore", "--series-3", continuation.offshore),
+            continued("onshore", "Wind onshore", "--series-2", continuation.onshore),
+            ...(continuation.windTotal ? [continued("wind", "Wind (total)", "--series-2", continuation.windTotal)] : []),
+            continued("solar", "Solar", "--series-1", continuation.solar),
+          ]
+        : [];
+      continuedSeries
+        .filter((s) => s.name === "Wind (total)")
+        .forEach((s) => productionOption.legend.data.push({ name: s.name, itemStyle: s.itemStyle }));
       chart("chart-production").setOption(
         {
           ...productionOption,
           series: PRODUCTION_GROUPS.map((g) => {
             const color = cssVar(g.color);
             return {
+              id: g.name,
               name: g.name,
               type: "line",
               stack: "mix",
@@ -334,14 +425,16 @@
               itemStyle: { color },
               emphasis: { focus: "series" },
             };
-          }),
+          }).concat(continuedSeries),
         },
         true
       );
-      productionCharts.forEach((id) =>
+    }
+    productionCharts
+      .filter((id) => !$(id).closest("figure").hidden)
+      .forEach((id) =>
         payload.productionLoading ? showLoading(chart(id), t, "Loading production data…") : chart(id).hideLoading()
       );
-    }
 
     renderPrices(t);
     renderPriceStats(t);
@@ -1060,7 +1153,7 @@
       // The day (yyyy-MM-dd) of each quarter hour
       gridDays: grid.map((q) => isoDay(new Date(q - new Date(q).getTimezoneOffset() * 60_000))),
       pv: nulls(PV_WIND_KEYS),
-      wind: nulls(PV_WIND_KEYS),
+      wind: nulls(WIND_KEYS),
       production: nulls(PRODUCTION_KEYS),
       // The days with production data, and the progress of retrieving it
       productionDays: new Set(),

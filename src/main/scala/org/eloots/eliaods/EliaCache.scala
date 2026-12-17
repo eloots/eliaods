@@ -153,6 +153,8 @@ object EliaCache:
                "monitoredCapacity" -> num(pv.PVMonitoredCapacity)),
              "wind" -> ujson.Obj(
                "measured" -> num(wind.windMeasured),
+               "measuredOffshore" -> num(wind.windMeasuredOffshore),
+               "measuredOnshore" -> num(wind.windMeasuredOnshore),
                "mostRecentForecast" -> num(wind.windMostRecentForecast),
                "monitoredCapacity" -> num(wind.windMonitoredCapacity)))
            sample.eliaProductionElementsO.foreach(p => obj("production") = encodeProduction(p))
@@ -219,6 +221,9 @@ object EliaCache:
            PVLoadFactor = pvMeasured / pvCapacity)
          val windElements: EliaWindDataElements = (
            windMeasured = windMeasured,
+           // Not in the files written before offshore and onshore wind were told apart
+           windMeasuredOffshore = wind.obj.get("measuredOffshore").fold(Double.NaN)(optNum),
+           windMeasuredOnshore = wind.obj.get("measuredOnshore").fold(Double.NaN)(optNum),
            windMostRecentForecast = optNum(wind("mostRecentForecast")),
            windMonitoredCapacity = windCapacity,
            windLoadFactor = windMeasured / windCapacity)

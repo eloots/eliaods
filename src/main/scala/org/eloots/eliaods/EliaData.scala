@@ -202,10 +202,10 @@ object EliaData:
       def windFromElia = QueriesWind.getData(
         startDate = startDate,
         orderBy = "datetime",
-        groupBy = "datetime",
+        groupBy = "datetime, offshoreonshore",
         timezone = "Europe/Berlin",
         offset = 0,
-        limit = SamplesPerDay,
+        limit = 2 * SamplesPerDay, // offshore and onshore
         includeLinks = "false",
         include_app_metas = "false")
 

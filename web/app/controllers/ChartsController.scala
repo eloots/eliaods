@@ -214,6 +214,8 @@ object DayJson:
 
       val wind = Json.obj(
         "measured" -> column(_.eliaWindDataElement.windMeasured),
+        "measuredOffshore" -> column(_.eliaWindDataElement.windMeasuredOffshore),
+        "measuredOnshore" -> column(_.eliaWindDataElement.windMeasuredOnshore),
         "forecast" -> column(_.eliaWindDataElement.windMostRecentForecast),
         "capacity" -> column(_.eliaWindDataElement.windMonitoredCapacity),
         "loadFactor" -> column(_.eliaWindDataElement.windLoadFactor))
