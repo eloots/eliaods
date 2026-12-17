@@ -55,9 +55,10 @@ The key is needed only for prices (`-pr`, the web app's price charts). It lives 
   translation) ends up as several commits on its branch, squash them into a single commit,
   with a message covering all of it, before `main` is fast-forwarded. Only squash commits
   that have not been pushed.
-- CI: `validate.yml` (formatting, tests, web compile) on pull requests; `release.yml` on
-  any tag. A tag `vX.Y.Z` (or `vX.Y.Z-rcN`) builds the native binaries for macOS, Linux
-  and Windows and `eliaods-web-<version>.zip`.
+- CI: `validate.yml` (formatting, tests, web compile) on pull requests and pushes to
+  `main`; `release.yml` on any tag, which first calls `validate.yml` and stops when it
+  fails. A tag `vX.Y.Z` (or `vX.Y.Z-rcN`) builds the native binaries for macOS, Linux and
+  Windows and `eliaods-web-<version>.zip`.
 - The version comes from the git tag (sbt-dynver, separator `-`) and is exposed through
   sbt-buildinfo (`eliaods -v`). Without local tags the version shows 0.0.0:
   `git fetch --tags`.

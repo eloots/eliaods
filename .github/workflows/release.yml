@@ -1,7 +1,8 @@
 name: Release
 
 # Pushing a tag (e.g. v0.2.0) builds the command line tool as a native image for macOS, Linux and Windows, and the web
-# application as a zip, and attaches them to a GitHub release for that tag.
+# application as a zip, and attaches them to a GitHub release for that tag. The checks of validate.yml run first, on the
+# tagged commit: when they fail, nothing is built or released.
 on:
   push:
     tags: ['*']
@@ -11,7 +12,13 @@ permissions:
 
 jobs:
 
+  validate:
+    uses: ./.github/workflows/validate.yml
+    permissions:
+      contents: read
+
   native-image:
+    needs: validate
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -84,6 +91,7 @@ jobs:
           retention-days: 1
 
   web:
+    needs: validate
     runs-on: ubuntu-latest
 
     steps:
