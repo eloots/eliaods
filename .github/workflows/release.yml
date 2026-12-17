@@ -49,14 +49,6 @@ jobs:
       - uses: sbt/setup-sbt@v1
       - run: java --version
 
-      - name: Check glibc requirement (max 2.36 = Bookworm)
-        if: matrix.os == 'ubuntu-24.04-arm'
-        shell: bash
-        run: |
-          v=$(objdump -T target/native-image/eliaods | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
-          echo "Requires $v"
-          [ "$(printf '%s\n' "$v" GLIBC_2.36 | sort -V | tail -1)" = GLIBC_2.36 ]
-
       - name: Setup Windows C++ toolchain
         uses: ilammy/msvc-dev-cmd@v1
         if: ${{ matrix.os == 'windows-latest' }}
@@ -71,6 +63,14 @@ jobs:
       - name: Check that the native image runs
         shell: bash
         run: ./${{ matrix.local_path }} --help
+
+      - name: Check glibc requirement (max 2.36 = Bookworm)
+        if: matrix.os == 'ubuntu-24.04-arm'
+        shell: bash
+        run: |
+          v=$(objdump -T target/native-image/eliaods | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1)
+          echo "Requires $v"
+          [ "$(printf '%s\n' "$v" GLIBC_2.36 | sort -V | tail -1)" = GLIBC_2.36 ]
 
       - name: Rename the native image
         shell: bash
