@@ -91,15 +91,17 @@ Help options:
   -h, -help, --help  Print help message and exit
 
 Other options:
-  -sd, --start-date yyyyMMdd  Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105
-  -ed, --end-date yyyyMMdd    End date, included; default the start date. A period has at most 31 days
-  -nh, --no-header            No header
-  -ap, --add-production-data  Report overall production by source
-  -pr, --prices               Report day-ahead prices (EUR/MWh) for Belgium from ENTSO-E instead, as a separate CSV. Needs an API key
-  -ak, --api-key key          ENTSO-E API key for -pr, default the environment variable ENTSOE_API_KEY (preferred)
-  -rc, --refresh-cache        Ignore cached data: retrieve it again and update the cache
-  -par, --parallelism days    Number of days of Elia data retrieved in parallel, default 4 (prices are retrieved in one request)
-  -v, --version               Print the version and exit
+  -sd, --start-date yyyyMMdd      Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105
+  -ed, --end-date yyyyMMdd        End date, included; default the start date. A period has at most 31 days
+  -nh, --no-header                No header
+  -ap, --add-production-data      Report overall production by source
+  -pr, --prices                   Report day-ahead prices (EUR/MWh) for Belgium from ENTSO-E instead, as a separate CSV. Needs an API key
+  -ak, --api-key key              ENTSO-E API key for -pr and -pp, default the environment variable ENTSOE_API_KEY (preferred)
+  -rc, --refresh-cache            Ignore cached data: retrieve it again and update the cache
+  -par, --parallelism days        Number of days of Elia data retrieved in parallel, default 4 (prices are retrieved in one request)
+  -pp, --prepopulate              Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (from 20150105 with an API key for prices, else 20200101). -sd and -ed limit the period
+  -pi, --pacing-interval seconds  With -pp: pause after each chunk of 31 days for which data was retrieved, default 1 second
+  -v, --version                   Print the version and exit
 ```
 
 ### De `eliaods` webapplicatie uitvoeren
@@ -372,3 +374,42 @@ apart bewaard, in `prices-v1/BE/<yyyy-MM-dd>.json`, zodra een dag volledig is
 gegevens herzien; om een dag opnieuw op te halen en de cache bij te werken, gebruik je
 `-rc` op de command line of voeg je `refresh=true` toe aan de request van de web-API. De
 cache leeg je door de map te verwijderen.
+
+### De cache vullen
+
+Na het installeren van de applicaties is de cache leeg. Je kunt hem vullen voordat je de
+command line tool of de webapplicatie voor het eerst gebruikt, zodat geen van beide later
+op Elia of ENTSO-E hoeft te wachten. De command line tool doet dat met `-pp`
+(`--prepopulate`), dat de cache vult met alle gegevens die er zijn:
+
+```
+eliaods -pp
+eliaods -pp -pi 5
+```
+
+Het haalt elke dag op die nog niet in de cache zit, van 2 dagen geleden terug tot de
+eerste dag van elke bron: de PV- en windgegevens van Elia vanaf 1 oktober 2020, zijn
+productiegegevens vanaf 1 januari 2020 en, met een ENTSO-E API-sleutel, de
+day-aheadprijzen vanaf 5 januari 2015. Latere dagen komen toch niet in de cache (zie
+hierboven). De dagen worden van nieuw naar oud opgehaald, in blokken van 31 dagen, met een
+pauze na elk blok waarvoor gegevens opgehaald werden: standaard 1 seconde, of het aantal
+seconden dat je met `-pi` opgeeft. Binnen een blok worden telkens `-par` dagen van Elia
+tegelijk opgehaald, en de prijzen in één request.
+
+`-pp` toont zijn voortgang op stdout, één regel per blok, bv.:
+
+```
+[3/141] 2026-09-15 – 2026-10-15: PV, wind and production: 31 retrieved, 0 cached already · prices: 31 retrieved, 0 cached already
+```
+
+Dagen die niet opgehaald konden worden, of waarvan de gegevens niet volledig zijn, worden
+op het einde opgesomd, op stderr, en de exitstatus is dan niet 0. Dagen die al in de cache
+zitten, worden niet opnieuw opgehaald: een onderbroken run gaat verder waar hij stopte als
+je `-pp` opnieuw start, en een nieuwe run probeert de mislukte dagen opnieuw. `-sd` en
+`-ed` beperken de periode, bv. tot het laatste jaar. `-pp` kan niet gecombineerd worden
+met `-pr`, `-ap`, `-nh` of `-rc`.
+
+Een lege cache vullen kost ongeveer 35.000 requests naar Elia, de meeste voor
+productiegegevens (12 per dag), en een 140-tal naar ENTSO-E, die elk 10 tot 20 seconden
+duren: in totaal ongeveer twee uur (75 dagen duurden minder dan 4 minuten). De cache is
+daarna ongeveer 180 MB groot.

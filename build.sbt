@@ -54,6 +54,8 @@ lazy val root = project
           "--enable-url-protocols=https",
           "--enable-https",
           "-H:+ReportExceptionStackTraces",
+          // The defaults of the command line tool (Prepopulate)
+          "-H:IncludeResources=reference\\.conf",
           "-J--sun-misc-unsafe-memory-access=allow",
           s"-H:ConfigurationFileDirectories=${(Compile / resourceDirectory).value}"),
 
@@ -64,6 +66,8 @@ lazy val root = project
        "com.github.nscala-time" %% "nscala-time" % "3.0.0",
        "org.scala-lang.modules" %% "scala-xml" % "2.4.0",
        "dev.dirs" % "directories" % "26",
+       // The defaults in reference.conf; the version Play uses in the web application
+       "com.typesafe" % "config" % "1.4.9",
        "org.scalameta" %% "munit" % "1.3.4" % Test))
 
 // Web application: renders the Elia data as interactive Apache ECharts charts.
