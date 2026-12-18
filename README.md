@@ -91,15 +91,17 @@ Help options:
   -h, -help, --help  Print help message and exit
 
 Other options:
-  -sd, --start-date yyyyMMdd  Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105
-  -ed, --end-date yyyyMMdd    End date, included; default the start date. A period has at most 31 days
-  -nh, --no-header            No header
-  -ap, --add-production-data  Report overall production by source
-  -pr, --prices               Report day-ahead prices (EUR/MWh) for Belgium from ENTSO-E instead, as a separate CSV. Needs an API key
-  -ak, --api-key key          ENTSO-E API key for -pr, default the environment variable ENTSOE_API_KEY (preferred)
-  -rc, --refresh-cache        Ignore cached data: retrieve it again and update the cache
-  -par, --parallelism days    Number of days of Elia data retrieved in parallel, default 4 (prices are retrieved in one request)
-  -v, --version               Print the version and exit
+  -sd, --start-date yyyyMMdd      Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105
+  -ed, --end-date yyyyMMdd        End date, included; default the start date. A period has at most 31 days
+  -nh, --no-header                No header
+  -ap, --add-production-data      Report overall production by source
+  -pr, --prices                   Report day-ahead prices (EUR/MWh) for Belgium from ENTSO-E instead, as a separate CSV. Needs an API key
+  -ak, --api-key key              ENTSO-E API key for -pr and -pp, default the environment variable ENTSOE_API_KEY (preferred)
+  -rc, --refresh-cache            Ignore cached data: retrieve it again and update the cache
+  -par, --parallelism days        Number of days of Elia data retrieved in parallel, default 4 (prices are retrieved in one request)
+  -pp, --prepopulate              Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (from 20150105 with an API key for prices, else 20200101). -sd and -ed limit the period
+  -pi, --pacing-interval seconds  With -pp: pause after each chunk of 31 days for which data was retrieved, default 1 second
+  -v, --version                   Print the version and exit
 ```
 
 ### Running the `eliaods` web application
@@ -360,3 +362,39 @@ separately, in `prices-v1/BE/<yyyy-MM-dd>.json`, as soon as a day is complete (p
 prices do not change), so also tomorrow's. Elia may revise published data; to retrieve a
 day again and update the cache, use `-rc` on the command line or add `refresh=true` to the
 web API request. Deleting the directory clears the cache.
+
+### Filling the cache
+
+After installing the applications, the cache is empty. It can be filled before the command
+line tool or the web application is first used, so that neither has to wait for Elia or
+ENTSO-E later. The command line tool does this with `-pp` (`--prepopulate`), which fills
+the cache with all the data there is:
+
+```
+eliaods -pp
+eliaods -pp -pi 5
+```
+
+It retrieves every day that is not cached yet, from 2 days ago back to the first day
+of each source: Elia's PV and wind data from 1 October 2020, its production data from 1
+January 2020 and, with an ENTSO-E API key, day-ahead prices from 5 January 2015. Days
+after 2 days ago are not cached anyway (see above). The days are retrieved newest first,
+in chunks of 31 days, with a pause after each chunk for which data was retrieved: 1 second
+by default, or the number of seconds given with `-pi`. Within a chunk, `-par` days of Elia
+data are retrieved in parallel, and the prices in one request.
+
+`-pp` prints its progress on stdout, one line per chunk, e.g.:
+
+```
+[3/141] 2026-09-15 – 2026-10-15: PV, wind and production: 31 retrieved, 0 cached already · prices: 31 retrieved, 0 cached already
+```
+
+Days that could not be retrieved, or whose data is not complete, are listed at the end, on
+stderr, and the exit status is then not 0. Days already cached are not retrieved again: an
+interrupted run continues where it stopped when `-pp` is started again, and running it
+again retries the days that failed. `-sd` and `-ed` limit the period, e.g. to the last
+year. `-pp` cannot be combined with `-pr`, `-ap`, `-nh` or `-rc`.
+
+An empty cache takes about 35,000 requests to Elia, most of them for production data (12
+per day), and some 140 to ENTSO-E, each of which takes 10 to 20 seconds: about two hours
+in all (75 days took under 4 minutes). The cache then takes about 180 MB.

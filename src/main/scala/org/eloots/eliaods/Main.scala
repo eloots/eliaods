@@ -97,7 +97,7 @@ final case class Options(
     prices: Boolean = false,
     @Name("-ak")
     @ValueDescription("key")
-    @HelpMessage("ENTSO-E API key for -pr, default the environment variable ENTSOE_API_KEY (preferred)")
+    @HelpMessage("ENTSO-E API key for -pr and -pp, default the environment variable ENTSOE_API_KEY (preferred)")
     apiKey: Option[String] = None,
     @Name("-rc")
     @HelpMessage("Ignore cached data: retrieve it again and update the cache")
@@ -107,6 +107,14 @@ final case class Options(
     @HelpMessage(
       s"Number of days of Elia data retrieved in parallel, default ${EliaData.DefaultParallelism} (prices are retrieved in one request)")
     parallelism: Int = EliaData.DefaultParallelism,
+    @Name("-pp")
+    @HelpMessage(
+      "Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (from 20150105 with an API key for prices, else 20200101). -sd and -ed limit the period")
+    prepopulate: Boolean = false,
+    @Name("-pi")
+    @ValueDescription("seconds")
+    @HelpMessage("With -pp: pause after each chunk of 31 days for which data was retrieved, default 1 second")
+    pacingInterval: Option[Double] = None,
     @Name("-v")
     @HelpMessage("Print the version and exit")
     version: Boolean = false)
@@ -127,19 +135,71 @@ object Main extends Command[Options]:
 
       // Dates are Belgian days, whatever the time zone of this system
       val today = LocalDate.now(EliaCache.BelgianTimeZone)
+      if options.pacingInterval.isDefined && !options.prepopulate then
+         fail("-pi sets the pacing of -pp: use it with -pp.")
+      if options.prepopulate then runPrepopulate(options, today)
+
       val startDate = options.startDate.fold(today)(_.toLocalDate)
       val endDate = options.endDate.fold(startDate)(_.toLocalDate)
 
       if options.prices then runPrices(options, startDate, endDate, today)
       else runElia(options, startDate, endDate, today)
 
+   /** The ENTSO-E API key: from -ak, or else from the environment */
+   private def apiKey(options: Options): Option[String] =
+      options.apiKey.map(_.trim).filter(_.nonEmpty).orElse(DayAheadPrices.apiKeyFromEnvironment)
+
+   private def runPrepopulate(options: Options, today: LocalDate): Nothing =
+      val conflicting = Vector(
+        "-pr" -> options.prices,
+        "-ap" -> options.addProductionData,
+        "-nh" -> options.noHeader,
+        "-rc" -> options.refreshCache).collect { case (option, true) => option }
+      if conflicting.nonEmpty then fail(s"-pp cannot be combined with ${conflicting.mkString(", ")}.")
+      val pacing = options.pacingInterval.getOrElse(Prepopulate.DefaultPacingSeconds)
+      if pacing < 0 then fail("-pi: the pause cannot be negative.")
+      if options.parallelism < 1 then fail("-par: at least 1 day at a time.")
+
+      val key = apiKey(options)
+      val lastDay = Prepopulate.lastDay(today)
+      val firstDay = if key.isDefined then DayAheadPrices.FirstDay else Prepopulate.ProductionFirstDay
+      val startDate = options.startDate.fold(firstDay)(_.toLocalDate)
+      val endDate = options.endDate.fold(lastDay)(_.toLocalDate)
+      if startDate.isBefore(firstDay) then
+         fail(s"-pp starts on $firstDay at the earliest, the period starts on $startDate.")
+      if endDate.isAfter(lastDay) then
+         fail(
+           s"-pp ends 2 days ago ($lastDay) at the latest, as later days are not cached; the period ends on $endDate.")
+      if endDate.isBefore(startDate) then fail(s"The end date ($endDate) is before the start date ($startDate).")
+      if key.isEmpty then
+         System.err.println(s"No ENTSO-E API key (${DayAheadPrices.ApiKeyVariable} or -ak): prices are left out.")
+
+      val sources =
+         Vector(
+           Prepopulate.eliaSource(options.region, options.parallelism),
+           Prepopulate.productionSource(options.region, options.parallelism)) ++
+            key.map(Prepopulate.pricesSource(_))
+      // Progress on stdout, problems on stderr
+      println(s"Filling the cache from $endDate back to $startDate, with a pause of $pacing s per chunk.")
+      val problems = Prepopulate.run(
+        startDate,
+        endDate,
+        sources,
+        pause = () => Thread.sleep((pacing * 1000).round),
+        report = println)
+      if problems.isEmpty then
+         println("Done: every day of the period is cached.")
+         sys.exit(0)
+      else
+         System.err.println(s"Done, but ${problems.size} day(s) are not cached; running -pp again retries them:")
+         problems.foreach(p => System.err.println(s"  ${p.day} ${p.source}: ${p.reason}"))
+         sys.exit(-1)
+
    private def runPrices(options: Options, startDate: LocalDate, endDate: LocalDate, today: LocalDate): Unit =
       if options.addProductionData then
          fail("-pr reports prices only, as a separate CSV: it cannot be combined with -ap.")
-      val apiKey = options.apiKey
-         .map(_.trim)
-         .filter(_.nonEmpty)
-         .orElse(DayAheadPrices.apiKeyFromEnvironment)
+      val apiKey = this
+         .apiKey(options)
          .getOrElse(
            fail(s"-pr needs an ENTSO-E API key: set the environment variable ${DayAheadPrices.ApiKeyVariable}."))
       DayAheadPrices.outOfRange(startDate, endDate, today).foreach(fail)
