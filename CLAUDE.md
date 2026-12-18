@@ -49,8 +49,10 @@ The key is needed only for prices (`-pr`, the web app's price charts). It lives 
 ## Git and releases
 
 - Work on a branch off `main`; the owner pushes and deletes remote branches. Don't push.
-  Fast-forward `main` only when asked. `.claude/settings.json` enforces this: `git push`
-  is denied, `git merge` asks the owner for confirmation.
+  Merge or fast-forward a branch into `main` only when the owner asks for it explicitly.
+  `.claude/settings.json` enforces this: `git push` is denied; `git merge`, `git pull`,
+  `git branch -f` and `git update-ref` ask the owner for confirmation, and in auto mode a
+  `soft_deny` rule blocks moving `main` without that explicit request.
 - One topic, one commit: when the work on a topic (e.g. a documentation change and its
   translation) ends up as several commits on its branch, squash them into a single commit,
   with a message covering all of it, before `main` is fast-forwarded. Only squash commits

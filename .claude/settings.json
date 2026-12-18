@@ -4,7 +4,17 @@
       "Bash(git push:*)"
     ],
     "ask": [
-      "Bash(git merge:*)"
+      "Bash(git merge:*)",
+      "Bash(git pull:*)",
+      "Bash(git branch -f:*)",
+      "Bash(git branch --force:*)",
+      "Bash(git update-ref:*)"
+    ]
+  },
+  "autoMode": {
+    "soft_deny": [
+      "$defaults",
+      "Moving main to include a working branch's commits (git merge or git merge --ff-only into main, git pull into main, git rebase while main is checked out, git branch -f main, git update-ref refs/heads/main, git push . <branch>:main), unless the owner explicitly asked in their own words, in this conversation, to merge or fast-forward that branch into main. Approval of an earlier merge does not carry over to a later one."
     ]
   }
 }
