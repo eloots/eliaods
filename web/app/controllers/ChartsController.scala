@@ -45,7 +45,8 @@ class ChartsController @Inject() (
           earliestDate = earliestDate.toString,
           pvWindStart = pvWindStart.toString,
           productionStart = productionStart.toString,
-          pricesStart = pricesStart.toString))
+          pricesStart = pricesStart.toString,
+          crossBorderStart = crossBorderStart.toString))
    }
 
    private def configuredDate(key: String): LocalDate = LocalDate.parse(config.get[String](key))
@@ -54,6 +55,7 @@ class ChartsController @Inject() (
    private val pvWindStart = configuredDate("eliaods.data-start.pv-wind")
    private val productionStart = configuredDate("eliaods.data-start.production")
    private val pricesStart = configuredDate("eliaods.data-start.prices")
+   private val crossBorderStart = configuredDate("eliaods.data-start.cross-border")
 
    /** ENTSO-E API key: without it, there are no day-ahead prices */
    private val entsoeApiKey: Option[String] =
@@ -63,8 +65,8 @@ class ChartsController @Inject() (
      * is later (prices go back further than Elia's data, but need an API key)
      */
    private val earliestDate: LocalDate =
-      val firstDay = (Vector(pvWindStart, productionStart) ++ entsoeApiKey.map(_ => pricesStart)).reduce((a, b) =>
-         if b.isBefore(a) then b else a)
+      val firstDay = (Vector(pvWindStart, productionStart, crossBorderStart) ++ entsoeApiKey.map(_ => pricesStart))
+         .reduce((a, b) => if b.isBefore(a) then b else a)
       val configured = configuredDate("eliaods.earliest-date")
       if configured.isBefore(firstDay) then firstDay else configured
 
@@ -143,6 +145,34 @@ class ChartsController @Inject() (
                   case Failure(e) =>
                      logger.error(s"Retrieving Elia production data for $date failed", e)
                      BadGateway(Json.obj("error" -> s"Retrieving production data from Elia failed: ${e.getMessage}"))
+            }(using eliaEc)
+   }
+
+   /** The physical cross-border flows of one day, per border. Days after today are refused: there are no flows yet.
+     *
+     * @param date
+     *   the day, formatted as yyyy-MM-dd
+     * @param refresh
+     *   ignore cached data: retrieve the data from Elia again (and update the cache)
+     */
+   def crossBorder(date: String, refresh: Boolean): Action[AnyContent] = Action.async {
+      Try(LocalDate.parse(date)) match
+         case Failure(_) =>
+            Future.successful(BadRequest(Json.obj("error" -> s"Invalid date '$date', expected yyyy-MM-dd")))
+         case Success(localDate) if unavailable(localDate, crossBorderStart, "Cross-border flow").isDefined =>
+            Future.successful(unavailable(localDate, crossBorderStart, "Cross-border flow").get)
+         case Success(localDate) if localDate.isAfter(LocalDate.now(EliaCache.BelgianTimeZone)) =>
+            Future.successful(NotFound(Json.obj("error" -> s"No cross-border flows yet for $date")))
+         case Success(localDate) =>
+            Future {
+               Try(CrossBorder.fetch(localDate, refresh)).flatten match
+                  case Success(data) =>
+                     Ok(CrossBorderJson(localDate, data))
+                  case Failure(e: CrossBorder.NoFlowsException) =>
+                     NotFound(Json.obj("error" -> e.getMessage))
+                  case Failure(e) =>
+                     logger.error(s"Retrieving Elia cross-border flows for $date failed", e)
+                     BadGateway(Json.obj("error" -> s"Retrieving cross-border flows from Elia failed: ${e.getMessage}"))
             }(using eliaEc)
    }
 
@@ -269,6 +299,23 @@ object ProductionJson:
           "solar" -> column(_.eliaProductionSolar),
           "allRenewables" -> column(_.eliaProductionAllRenewables),
           "allRenewablesAndNuclear" -> column(_.eliaProductionAllRenewablesAndNuclear)))
+
+/** The cross-border flows of one day, column oriented like [[DayJson]], in MW: positive is export, negative import. A
+  * border without interconnection yet on the day has no column; a value Elia has not published is null, and so is the
+  * net flow then.
+  */
+object CrossBorderJson:
+
+   def apply(date: LocalDate, data: CrossBorder.Data): JsValue =
+      val timestamps = data.keySet.toVector.sorted
+      val samples = timestamps.map(data)
+      val borders = CrossBorder.Border.values.toVector.filter(b => samples.exists(_.contains(b)))
+      Json.obj(
+        "date" -> date.toString,
+        "timestamps" -> JsArray(timestamps.map(ts => JsString(IsoNoMillis.print(ts)))),
+        "flows" -> JsObject(
+          borders.map(b => b.key -> JsArray(samples.map(s => JsonNumber(s.getOrElse(b, Double.NaN)))))),
+        "net" -> JsArray(samples.map(s => JsonNumber(CrossBorder.net(s)))))
 
 /** A value as a JSON number, or null when it is NaN (not published) or infinite (a load factor when the monitored
   * capacity is 0)

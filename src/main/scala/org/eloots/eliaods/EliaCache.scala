@@ -85,6 +85,23 @@ final class EliaCache(directory: => Try[Path]):
    def writeProduction(date: LocalDate, region: String, data: EliaProductionData): Try[Unit] =
       productionFile(date, region).flatMap(writeAtomically(_, date, encodeProductionData(data)))
 
+   /** The file with the cross-border flows of a day (they are not per region) */
+   def crossBorderFile(date: LocalDate): Try[Path] =
+      root.map(_.resolve("cross-border").resolve(s"$date.json"))
+
+   def readCrossBorder(date: LocalDate): Option[CrossBorder.Data] =
+      for {
+         path <- crossBorderFile(date).toOption
+         if Files.isRegularFile(path)
+         json <- Try(ujson.read(Files.readString(path))).toOption
+         data <- Try(decodeCrossBorder(json)).toOption
+         if data.nonEmpty
+      } yield data
+
+   /** Stores the cross-border flows of a complete day (see [[EliaCache.isCrossBorderComplete]]) */
+   def writeCrossBorder(date: LocalDate, data: CrossBorder.Data): Try[Unit] =
+      crossBorderFile(date).flatMap(writeAtomically(_, date, encodeCrossBorder(data)))
+
    /** The file is replaced atomically, so concurrent readers never see a partial file */
    private def writeAtomically(path: Path, date: LocalDate, json: ujson.Value): Try[Unit] =
       Try {
@@ -139,6 +156,15 @@ object EliaCache:
        today: LocalDate = LocalDate.now(BelgianTimeZone)): Boolean =
       date.isBefore(today.minusDays(1)) && data.nonEmpty &&
          (data.size == expectedSamples(date) || date.isBefore(today.minusDays(MeasurementSettleDays)))
+
+   /** The day is older than [[MeasurementSettleDays]], so Elia has replaced its near-real-time flows by validated ones,
+     * and it has flows
+     */
+   def isCrossBorderComplete(
+       date: LocalDate,
+       data: CrossBorder.Data,
+       today: LocalDate = LocalDate.now(BelgianTimeZone)): Boolean =
+      date.isBefore(today.minusDays(MeasurementSettleDays)) && data.nonEmpty
 
    /** After this many days, a measurement that Elia has not published is considered a permanent gap (Elia's history has
      * them, e.g. PV at 23:45 on 2024-10-15), so the day is cached with the gap. Before that, it may still be published.
@@ -241,4 +267,19 @@ object EliaCache:
            windMonitoredCapacity = windCapacity,
            windLoadFactor = windMeasured / windCapacity)
          DateTime.parse(sample("datetime").str) -> ((pvElements, windElements, production))
+      }.toMap
+
+   /** A border that had no interconnection yet on the day has no key; a missing value is null */
+   private[eliaods] def encodeCrossBorder(data: CrossBorder.Data): ujson.Value =
+      ujson.Obj("samples" -> ujson.Arr.from(data.keySet.toVector.sorted.map { ts =>
+         val flows = data(ts)
+         ujson.Obj(
+           "datetime" -> IsoNoMillis.print(ts),
+           "flows" -> ujson.Obj.from(CrossBorder.Border.values.toSeq.flatMap(b => flows.get(b).map(b.key -> num(_)))))
+      }))
+
+   private[eliaods] def decodeCrossBorder(json: ujson.Value): CrossBorder.Data =
+      json("samples").arr.map { sample =>
+         DateTime.parse(sample("datetime").str) -> sample("flows").obj.toMap.flatMap((key, value) =>
+            CrossBorder.Border.fromKey(key).map(_ -> optNum(value)))
       }.toMap

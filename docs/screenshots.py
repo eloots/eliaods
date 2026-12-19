@@ -192,6 +192,13 @@ try:
     time.sleep(0.8)
     page.shot("zoom-day.png", ["#chart-prices", "#chart-price-stats"])
 
+    # The cross-border flows of that day per quarter hour, and per day for the week, with the day highlighted
+    page.js("document.getElementById('card-cross-border-flows').scrollIntoView({block: 'start'})")
+    time.sleep(0.8)
+    page.mouse(5, 5)
+    time.sleep(0.5)
+    page.shot("cross-border.png", ["#chart-cross-border-flows", "#chart-cross-border"])
+
     # From three days ago to four days ahead: forecasts for the days to come, and where each source ends
     page.open("/?view=today", LOADED)
     page.js("window.scrollTo(0, 0)")

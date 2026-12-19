@@ -61,8 +61,8 @@ object EliaData:
      * takes some 20 seconds, in which days are missing or incomplete: how often, and after how many milliseconds, to
      * ask again.
      */
-   private val RefreshRetries = 6
-   private val RefreshPauseMillis = 5000L
+   private[eliaods] val RefreshRetries = 6
+   private[eliaods] val RefreshPauseMillis = 5000L
 
    /** Default number of days of a period that are retrieved in parallel */
    val DefaultParallelism = 4

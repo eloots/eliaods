@@ -165,7 +165,7 @@ input[type="date"], .button {
 
 .tiles {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
   gap: 12px;
   margin-bottom: 12px;
 }
@@ -179,6 +179,26 @@ input[type="date"], .button {
 .tile .value { font-size: 26px; font-weight: 600; }
 .tile .unit { font-size: 14px; font-weight: 400; color: var(--text-secondary); margin-left: 4px; }
 .tile .detail { color: var(--text-secondary); font-size: 12px; }
+/* Wide windows: four columns, with storage, exchange and prices on a second row (see renderTiles) */
+@media (min-width: 900px) {
+  .tiles { grid-template-columns: repeat(4, 1fr); }
+  .tile.row-start { grid-column-start: 1; }
+  .tile.wide { grid-column: span 2; }
+}
+/* The cross-border exchange per neighbour: two pairs of name and value per line */
+.tile .countries {
+  display: grid;
+  grid-template-columns: max-content max-content max-content max-content;
+  column-gap: 12px;
+  row-gap: 2px;
+  margin: 2px 0 6px;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.tile .countries .country-value { text-align: right; margin-right: 16px; }
+.tile .countries .swatch-dot {
+  display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px;
+}
 
 .grid {
   display: grid;
@@ -200,7 +220,7 @@ input[type="date"], .button {
 
 /* Data availability: a row per source, above the tiles; a short version in the sticky bar */
 .timeline-card { margin-bottom: 12px; }
-.chart.timeline { height: 82px; } /* set from the number of rows by renderTimeline */
+.chart.timeline { height: 100px; } /* set from the number of rows by renderTimeline */
 /* The legend of the timeline, in its caption: the bars as drawn in the chart */
 .swatch { display: inline-block; width: 18px; height: 8px; margin: 0 4px 0 2px; vertical-align: 0; }
 .swatch.available { background: var(--text-secondary); }
@@ -210,6 +230,9 @@ input[type="date"], .button {
 
 .table-card { margin-top: 12px; padding-bottom: 14px; }
 .table-card summary { cursor: pointer; font-weight: 600; }
+.inline-table { margin-top: 8px; }
+.inline-table summary { cursor: pointer; color: var(--text-secondary); font-size: 13px; }
+.inline-table caption { caption-side: bottom; text-align: left; padding-top: 6px; color: var(--text-secondary); font-size: 12px; }
 .table-scroll { overflow: auto; max-height: 480px; margin-top: 10px; }
 table { border-collapse: collapse; font-variant-numeric: tabular-nums; white-space: nowrap; }
 th, td { padding: 4px 10px; text-align: right; border-bottom: 1px solid var(--gridline); }

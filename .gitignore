@@ -67,3 +67,4 @@ website/i18n/*
 /docs/**/*.log
 /docs/**/*.out
 /docs/**/*.synctex.gz
+/docs/**/*.toc
