@@ -147,12 +147,6 @@ On the first day of the work, two parts were added:
     smoothly into the continuation.
 \end{itemize}
 
-\begin{figure}[h]
-  \centering
-  \includegraphics[width=0.9\textwidth]{production-mix.png}
-  \caption{The production mix, continued with measured wind and solar power.}
-\end{figure}
-
 \section{Filling the cache (18 December)}
 
 \begin{itemize}
@@ -208,6 +202,24 @@ On the first day of the work, two parts were added:
   \caption{The cross-border flows, focused on one day.}
 \end{figure}
 
+\section{Price and consumption with the production mix (19 December)}
+
+\begin{itemize}
+  \item The production mix card gets a panel with the day-ahead price under the mix, in
+    the same chart: both share the time axis, the zoom and the hover line. A second
+    y-axis in the mix itself was tried and dropped in favour of the panel.
+  \item A dashed line on the mix gives production minus net export: the total consumption
+    of Belgium. Above the stack Belgium imports, below its top it exports. The
+    cross-border charts call their net sum ``Net export'', with the same sign.
+\end{itemize}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.9\textwidth]{production-mix.png}
+  \caption{The production mix with the total consumption (dashed) and the day-ahead price
+    in a panel below it.}
+\end{figure}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -224,7 +236,7 @@ On the first day of the work, two parts were added:
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 41 \\
+    Commits on \texttt{main} since 11 December & 42 \\
     Releases & 4 (v0.3.0 to v0.6.0) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\

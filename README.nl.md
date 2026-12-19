@@ -330,9 +330,16 @@ batterijopslag. Ze kosten 12 requests naar Elia per dag, dus ze worden na de geg
 PV en wind opgehaald, en hun grafieken vullen zich zodra ze binnenkomen. De productiemix
 stapelt het opgewekte vermogen per energiebron. Opslag toont alleen het ontladen (Elia
 publiceert het laden niet); batterijopslag is gearceerd om ze te onderscheiden van de
-pompcentrales:
+pompcentrales. Een gestreepte lijn toont productie − netto-export (het totale verbruik):
+de productie van België min zijn netto-export (negatief bij import, zoals in de grafiek
+van de grensoverschrijdende stromen), de elektriciteit die in België verbruikt wordt (voor
+zover de productiegegevens van Elia volledig zijn). Waar de lijn boven de stapel loopt,
+importeert België het verschil; waar ze onder de top van de stapel loopt, wordt het deel
+boven de lijn geëxporteerd. Als er prijzen getoond worden, geeft een paneel onder de mix
+de day-aheadprijs (€/MWh) op dezelfde tijdas: in- en uitzoomen en de muis erover bewegen
+werken op beide:
 
-![De productiemix van 9 tot 16 december 2025, gestapeld per energiebron](docs/images/production-mix.png)
+![De productiemix van 9 tot 16 december 2025, gestapeld per energiebron, met productie − netto-export en de day-aheadprijs in een paneel eronder](docs/images/production-mix.png)
 
 Elia publiceert productiegegevens uren later dan zijn metingen van PV en wind. Waar er
 (nog) geen productiegegevens zijn, loopt de productiemix door met het gemeten vermogen van
@@ -341,12 +348,12 @@ tegel voor de totale productie, en ook niet in de productiekolommen van de gegev
 
 Twee grafieken tonen de grensoverschrijdende stromen, boven nul export uit België en onder
 nul import naar België. "Cross-border flows" is een tijdgrafiek zoals de andere: per
-kwartier de stroom met elk buurland en de nettostroom, in MW. "Daily cross-border
-exchange" telt ze per dag op, in GWh: een staaf per buurland. Beweeg je met de muis over
-een dag, dan zie je zijn waarden en de nettosom, en "Daily values as a table" toont ze
-allemaal. Vandaag telt alleen de kwartieren tot nu, en een grens die Elia (nog) niet
-gepubliceerd heeft, heeft geen staaf of lijn. Net als bij de dagelijkse prijsstatistieken
-focust een klik op een dag alle tijdgrafieken op die dag:
+kwartier de stroom met elk buurland en de netto-export, in MW (negatief bij een
+netto-import). "Daily cross-border exchange" telt ze per dag op, in GWh: een staaf per
+buurland. Beweeg je met de muis over een dag, dan zie je zijn waarden en de nettosom, en
+"Daily values as a table" toont ze allemaal. Vandaag telt alleen de kwartieren tot nu, en
+een grens die Elia (nog) niet gepubliceerd heeft, heeft geen staaf of lijn. Net als bij de
+dagelijkse prijsstatistieken focust een klik op een dag alle tijdgrafieken op die dag:
 
 ![De grensoverschrijdende stromen van zaterdag 13 december 2025 per kwartier, en de dagelijkse uitwisseling van 9 tot 16 december 2025 met die dag gemarkeerd](docs/images/cross-border.png)
 

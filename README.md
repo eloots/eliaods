@@ -313,13 +313,19 @@ together. Hovering a chart shows the time line, with its values, in all of them:
 ![Hovering Saturday 13 December 12:45 in the photovoltaic chart shows the time line and the values of that moment in the wind, photovoltaic + wind and load factor charts too](docs/images/linked-time.png)
 
 Elia's production data is shown in the charts "All renewables + nuclear", "Fossil gas and
-oil" and "Production mix", and in the total production and battery storage tiles. It
-takes 12 requests to Elia per day, so it is retrieved after the PV and wind data, and its
-charts fill in when it arrives. The production mix stacks the generated power by fuel
-type. Storage only shows discharging (Elia does not publish charging); battery storage is
-hatched to set it apart from pumped hydro storage:
+oil" and "Production mix", and in the total production and battery storage tiles. It takes
+12 requests to Elia per day, so it is retrieved after the PV and wind data, and its charts
+fill in when it arrives. The production mix stacks the generated power by fuel type.
+Storage only shows discharging (Elia does not publish charging); battery storage is
+hatched to set it apart from pumped hydro storage. A dashed line gives production − net
+export (total consumption): the production of Belgium minus its net export (negative for
+an import, as in the cross-border flows chart), the electricity used in Belgium (as far as
+Elia's production data is complete). Where the line runs above the stack, Belgium imports
+the difference; where it runs below the top of the stack, the part above the line is
+exported. When prices are shown, a panel under the mix gives the day-ahead price (€/MWh)
+on the same time axis: zooming and hovering apply to both:
 
-![The production mix of 9 to 16 December 2025, stacked by fuel type](docs/images/production-mix.png)
+![The production mix of 9 to 16 December 2025, stacked by fuel type, with production − net export and the day-ahead price in a panel below it](docs/images/production-mix.png)
 
 Elia publishes production data hours later than its PV and wind measurements. Where there
 is no production data (yet), the production mix continues with the measured offshore wind,
@@ -328,11 +334,12 @@ production tile, nor in the production columns of the data table.
 
 Two charts show the cross-border flows, above zero export from Belgium and below zero
 import into Belgium. "Cross-border flows" is a time chart like the others: per quarter of
-an hour, the flow with each neighbouring country and the net flow, in MW. "Daily
-cross-border exchange" sums them up per day, in GWh: a bar per neighbour. Hovering a day
-gives its values and the net sum, and "Daily values as a table" shows them all. Today
-counts only the quarter hours so far, and a border Elia has not published (yet) has no bar
-or line. As in the daily price statistics, clicking a day focuses all time charts on it:
+an hour, the flow with each neighbouring country and the net export, in MW (negative for a
+net import). "Daily cross-border exchange" sums them up per day, in GWh: a bar per
+neighbour. Hovering a day gives its values and the net sum, and "Daily values as a table"
+shows them all. Today counts only the quarter hours so far, and a border Elia has not
+published (yet) has no bar or line. As in the daily price statistics, clicking a day
+focuses all time charts on it:
 
 ![The cross-border flows of Saturday 13 December 2025 per quarter hour, and the daily exchange of 9 to 16 December 2025 with that day highlighted](docs/images/cross-border.png)
 
