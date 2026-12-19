@@ -200,7 +200,12 @@ input[type="date"], .button {
 
 /* Data availability: a row per source, above the tiles; a short version in the sticky bar */
 .timeline-card { margin-bottom: 12px; }
-.chart.timeline { height: 150px; }
+.chart.timeline { height: 82px; } /* set from the number of rows by renderTimeline */
+/* The legend of the timeline, in its caption: the bars as drawn in the chart */
+.swatch { display: inline-block; width: 18px; height: 8px; margin: 0 4px 0 2px; vertical-align: 0; }
+.swatch.available { background: var(--text-secondary); }
+.swatch.forecast { background: repeating-linear-gradient(90deg, var(--text-secondary) 0 4px, transparent 4px 7px); }
+.swatch.none { background: var(--gridline); }
 .timeline-mini { flex: 1; min-width: 120px; max-width: 480px; height: 26px; }
 
 .table-card { margin-top: 12px; padding-bottom: 14px; }
