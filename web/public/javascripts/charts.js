@@ -687,6 +687,12 @@
     { key: "production", label: "Production mix" },
     ...(PRICES_ENABLED ? [{ key: "prices", label: "Day-ahead prices" }] : []),
   ];
+  /** The height of a bar, and of a row: a bar plus a narrow gap, so that the rows stay apart and their labels fit */
+  const TIMELINE_BAR = 12;
+  const TIMELINE_ROW = 18;
+  /** The room above the rows, and below them for the dates */
+  const TIMELINE_TOP = 4;
+  const TIMELINE_AXIS = 24;
   /** The states of a quarter hour, as named in the legend */
   const STATES = { available: "Available", forecast: "Forecast only", none: "Not available" };
 
@@ -790,25 +796,26 @@
     };
 
     $("card-timeline").hidden = false;
-    const option = baseOption(t, { yFormatter: undefined, valueFormatter: undefined });
+    // The rows are close together, and the chart is as high as its rows need: the legend is in the caption
+    const card = $("chart-timeline");
+    const height = `${TIMELINE_TOP + TIMELINE_ROWS.length * TIMELINE_ROW + TIMELINE_AXIS}px`;
+    if (card.style.height !== height) {
+      card.style.height = height;
+      charts["chart-timeline"]?.resize();
+    }
+    const option = baseOption(t, { yFormatter: undefined, valueFormatter: undefined, legend: false });
     // By default a tooltip follows the category axis, here the rows: make it follow the time, as in the other charts
     const timelineTooltip = { ...option.tooltip, axisPointer: { ...option.tooltip.axisPointer, axis: "x" }, formatter };
     chart("chart-timeline").setOption(
       {
         ...option,
         // Room for the label at the end of the period
-        grid: { ...option.grid, right: 28, bottom: 8 },
-        legend: {
-          ...option.legend,
-          selectedMode: false,
-          lineStyle: { width: 8 },
-          data: [STATES.available, STATES.forecast, STATES.none],
-        },
+        grid: { ...option.grid, top: TIMELINE_TOP, right: 28, bottom: 0 },
         tooltip: timelineTooltip,
         xAxis: { ...option.xAxis, min: grid[0], max: end },
         yAxis,
         dataZoom,
-        series: series(12),
+        series: series(TIMELINE_BAR),
       },
       true
     );

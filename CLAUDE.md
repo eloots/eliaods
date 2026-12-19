@@ -88,9 +88,9 @@ The key is needed only for prices (`-pr`, the web app's price charts). It lives 
   merged (or fast-forwarded) into `main`, update the summary before squashing:
   - Add the branch's work under a dated section, in the order of the work: features and
     important changes only, no details. Update "In numbers" (commits, releases) too.
-  - Rebuild the PDF from `docs` with
-    `latexmk -pdf -output-directory=<scratchpad> project-summary.tex`, move the PDF into
-    `docs`, and check the pages by eye. Keep LaTeX's auxiliary files out of the repo.
+  - Rebuild the PDF from `docs` with LuaLaTeX (system fonts, through fontspec):
+    `latexmk -lualatex -output-directory=<scratchpad> project-summary.tex`, move the PDF
+    into `docs`, and check the pages by eye. Keep LaTeX's auxiliary files out of the repo.
   - Both files go into the branch's single squashed commit.
 
 ## Web app notes

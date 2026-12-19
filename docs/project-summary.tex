@@ -1,8 +1,16 @@
+% !TEX program = lualatex
+% Build with LuaLaTeX (or XeLaTeX): the fonts are system fonts, loaded with fontspec
 \documentclass[11pt,a4paper]{article}
 
-\usepackage[T1]{fontenc}
-\usepackage[utf8]{inputenc}
-\usepackage{lmodern}
+\usepackage{fontspec}
+% Avenir Next where it is installed (macOS), else TeX Gyre Adventor, a geometric sans
+% serif from TeX Live; code in Menlo, else DejaVu Sans Mono
+\IfFontExistsTF{Avenir Next}
+  {\setmainfont{Avenir Next}[BoldFont = {* Demi Bold}, BoldItalicFont = {* Demi Bold Italic}]}
+  {\setmainfont{TeX Gyre Adventor}}
+\IfFontExistsTF{Menlo}
+  {\setmonofont{Menlo}[Scale = MatchLowercase]}
+  {\setmonofont{DejaVu Sans Mono}[Scale = MatchLowercase]}
 \usepackage{microtype}
 \usepackage[margin=2.5cm]{geometry}
 \usepackage{graphicx}
@@ -14,7 +22,7 @@
 \setlist{itemsep=2pt,topsep=4pt}
 \graphicspath{{images/}}
 
-\newcommand{\opt}[1]{\texttt{#1}}
+\newcommand{\opt}[1]{\mbox{\texttt{#1}}}
 
 \title{\texttt{eliaods}: project summary\\[4pt]
   \large Belgian electricity data from Elia Open Data and ENTSO-E}
@@ -34,6 +42,10 @@
   prices from the ENTSO-E Transparency Platform. The sections follow the order of the
   work. They describe the features and important changes, not their details.
 \end{abstract}
+
+\clearpage
+\tableofcontents
+\clearpage
 
 \section{Starting point}
 
@@ -65,7 +77,7 @@ On the first day of the work, two parts were added:
     day-ahead price chart.
   \item \textbf{Navigation.} The period is shown on each chart and in a compact sticky
     bar. Buttons move the period by a month or a year, and a preset shows the days around
-    today ($-3$ to $+4$ days).
+    today (−3 to +4 days).
   \item \textbf{Build and release.} The CI workflows were rewritten. They build native
     binaries for macOS, Linux and Windows and a web application archive. The version is
     taken from the git tag and shown with \opt{-v}.
@@ -162,6 +174,15 @@ On the first day of the work, two parts were added:
     its work is added here, in the same commit.
 \end{itemize}
 
+\section{A more compact availability pane (19 December)}
+
+\begin{itemize}
+  \item The ``Data availability'' card of the web application takes less room: its
+    legend moved into the caption, as small swatches in the text, and the rows of the
+    timeline are closer together. The chart is as high as its rows need. With three
+    sources the card went from 216 to 148 pixels.
+\end{itemize}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -178,7 +199,7 @@ On the first day of the work, two parts were added:
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 39 \\
+    Commits on \texttt{main} since 11 December & 40 \\
     Releases & 3 (v0.3.0, v0.4.0, v0.5.0) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\
