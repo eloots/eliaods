@@ -1,0 +1,191 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[T1]{fontenc}
+\usepackage[utf8]{inputenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage[margin=2.5cm]{geometry}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[hidelinks]{hyperref}
+
+\setlist{itemsep=2pt,topsep=4pt}
+\graphicspath{{images/}}
+
+\newcommand{\opt}[1]{\texttt{#1}}
+
+\title{\texttt{eliaods}: project summary\\[4pt]
+  \large Belgian electricity data from Elia Open Data and ENTSO-E}
+\author{}
+\date{Since 11 December 2026 \\ \small Last updated: 19 December 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+  \noindent
+  This document summarises the work on \texttt{eliaods} since 11 December 2026, 13:15.
+  In its first week the project grew into a command line tool
+  and a web application for exploring Belgian electricity data. They combine two sources:
+  photovoltaic (PV), wind and production by fuel type from Elia Open Data, and day-ahead
+  prices from the ENTSO-E Transparency Platform. The sections follow the order of the
+  work. They describe the features and important changes, not their details.
+\end{abstract}
+
+\section{Starting point}
+
+Before 11 December the project consisted of a Scala~3 command line tool,
+\texttt{eliaods}, built as a GraalVM native image, that prints PV, wind and production
+data from Elia Open Data as CSV.
+
+\medskip
+\noindent
+On the first day of the work, two parts were added:
+\begin{itemize}
+  \item a Play web application that shows the same data in Apache ECharts charts over a
+    period of days, including forecasts;
+  \item an on-disk cache of complete days, shared by the command line tool and the web
+    application.
+\end{itemize}
+
+\section{Day-ahead prices and a richer web application (11 December)}
+
+\begin{itemize}
+  \item \textbf{Data quality.} Missing PV measurements at night are reported as 0. In the
+    production mix, storage is split into pumped hydro and battery storage, with a summary
+    tile for battery storage.
+  \item \textbf{Day-ahead prices.} EPEX SPOT day-ahead prices for the Belgian bidding
+    zone are retrieved from ENTSO-E. They have their own cache and are used both in the
+    CLI (\opt{-pr}) and in the web application. The ENTSO-E API key is never written to
+    files, logs or commits.
+  \item \textbf{Price statistics.} A daily price statistics chart is shown next to the
+    day-ahead price chart.
+  \item \textbf{Navigation.} The period is shown on each chart and in a compact sticky
+    bar. Buttons move the period by a month or a year, and a preset shows the days around
+    today ($-3$ to $+4$ days).
+  \item \textbf{Build and release.} The CI workflows were rewritten. They build native
+    binaries for macOS, Linux and Windows and a web application archive. The version is
+    taken from the git tag and shown with \opt{-v}.
+\end{itemize}
+
+\section{Exploring the charts (12 December)}
+
+\begin{itemize}
+  \item The daily price statistics show the 20th and 80th percentiles instead of the
+    average.
+  \item Clicking a day in the price statistics focuses all charts on that day; Esc
+    restores the period.
+  \item All time charts are connected: hovering one shows the time line in all of them.
+  \item The README is illustrated with screenshots. Release \textbf{v0.3.0}.
+\end{itemize}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.9\textwidth]{overview.png}
+  \caption{The web application: tiles, charts and the sticky bar.}
+\end{figure}
+
+\section{Documentation and working rules (13--14 December)}
+
+\begin{itemize}
+  \item The README was restructured into installation, command line tool, web application
+    and cache. Web application details moved to a separate document.
+  \item A Dutch translation was added for all documentation, including an explanation of
+    \texttt{nan} values for use with \texttt{pgfplots}.
+  \item A \texttt{CLAUDE.md} file records the project's conventions: build commands, line
+    length, the handling of the API key, and the git workflow.
+  \item Guardrails for the AI assistant: \texttt{git push} is denied, merges ask for
+    confirmation. Scala sources are formatted on compile.
+\end{itemize}
+
+\section{Data availability (15--16 December)}
+
+\begin{itemize}
+  \item \textbf{Dataset fallback.} When a day is missing in one of Elia's PV or wind
+    datasets, the other dataset is used.
+  \item \textbf{Availability timeline.} The checkboxes that selected sources were replaced
+    by a timeline that shows, per source, where data is available, where it is a forecast
+    and where it is missing. Each source loads separately, and all charts share one
+    quarter-hour grid. A compact copy of the timeline sits in the sticky bar.
+  \item \textbf{Robustness.} The dates of a period are checked against the range of each
+    source before any request is sent. Requests are retried while Elia refreshes its
+    near-real-time datasets. Every CLI failure is reported on standard error with a
+    non-zero exit status. Release \textbf{v0.4.0}.
+\end{itemize}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.9\textwidth]{availability.png}
+  \caption{The data availability timeline.}
+\end{figure}
+
+\section{Releases and the production mix (17 December)}
+
+\begin{itemize}
+  \item A native image is also built for the Raspberry Pi (Linux ARM64).
+  \item A release is only built after the tagged commit has passed validation (formatting,
+    tests and compilation of the web application). Release \textbf{v0.5.0}.
+  \item \textbf{Production mix continuation.} Elia publishes production by fuel type
+    about ten hours late. Where it is still missing, the production mix now continues with
+    measured offshore wind, onshore wind and solar power, in faded colours. Wind and solar
+    sit at the bottom of the stack, with nuclear just above, so their tops run on
+    smoothly into the continuation.
+\end{itemize}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.9\textwidth]{production-mix.png}
+  \caption{The production mix, continued with measured wind and solar power.}
+\end{figure}
+
+\section{Filling the cache (18 December)}
+
+\begin{itemize}
+  \item A new CLI option, \opt{-pp} (\opt{-{}-prepopulate}), fills the cache for a fresh
+    installation. It works from the present to the past in chunks of 31 days, and pauses
+    between chunks that needed requests (\opt{-pi}, 1 second by default). Progress is
+    printed per chunk.
+  \item A full run retrieves all sources from their first day (prices from 2015, Elia data
+    from 2020) and takes about two hours. The resulting cache is about 180\,MB.
+  \item A settings change makes sure the assistant only merges a branch into
+    \texttt{main} when the owner explicitly asks for it.
+\end{itemize}
+
+\section{Project summary (19 December)}
+
+\begin{itemize}
+  \item This summary was added to the project, as LaTeX source and PDF.
+  \item It is kept up to date: whenever a branch is ready to be merged into \texttt{main},
+    its work is added here, in the same commit.
+\end{itemize}
+
+\section{Way of working}
+
+\begin{itemize}
+  \item Every topic was developed on its own branch and squashed into a single commit
+    before \texttt{main} was fast-forwarded. The owner reviewed each change and pushed it.
+  \item Changes to the web application were checked in a headless browser, including dark
+    mode, and the screenshots in the documentation are generated by a script.
+  \item English documentation was written first; the Dutch translation followed on
+    request, so it could be reviewed as a diff.
+\end{itemize}
+
+\section{In numbers}
+
+\begin{center}
+  \begin{tabular}{lr}
+    \toprule
+    Commits on \texttt{main} since 11 December & 39 \\
+    Releases & 3 (v0.3.0, v0.4.0, v0.5.0) \\
+    Data sources & 2 (Elia Open Data, ENTSO-E) \\
+    Native binaries & 4 platforms \\
+    Documentation & English and Dutch \\
+    Cache after a full run & about 180\,MB \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\end{document}

@@ -83,6 +83,15 @@ The key is needed only for prices (`-pr`, the web app's price charts). It lives 
   standard-library Python):
   `python3 docs/screenshots.py http://localhost:9000 docs/images`, with the web app
   running with prices.
+- Project summary: `docs/project-summary.tex` (LaTeX) and its PDF,
+  `docs/project-summary.pdf`. When the owner declares a branch ready to be squashed and
+  merged (or fast-forwarded) into `main`, update the summary before squashing:
+  - Add the branch's work under a dated section, in the order of the work: features and
+    important changes only, no details. Update "In numbers" (commits, releases) too.
+  - Rebuild the PDF from `docs` with
+    `latexmk -pdf -output-directory=<scratchpad> project-summary.tex`, move the PDF into
+    `docs`, and check the pages by eye. Keep LaTeX's auxiliary files out of the repo.
+  - Both files go into the branch's single squashed commit.
 
 ## Web app notes
 

@@ -59,3 +59,11 @@ website/build/
 website/yarn.lock
 website/node_modules
 website/i18n/*
+
+# LaTeX build files of the documents in docs (only .tex and .pdf are kept)
+/docs/**/*.aux
+/docs/**/*.fdb_latexmk
+/docs/**/*.fls
+/docs/**/*.log
+/docs/**/*.out
+/docs/**/*.synctex.gz
