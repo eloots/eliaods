@@ -10,6 +10,9 @@ The CLI application allows one to:
   datasets contain data specific to the electricity market in Belgium.
 - Retrieve production data for other electricity generation data (nuclear, battery
   storage, hydro, ...), also from Elia's Open Data datasets.
+- Retrieve the physical cross-border flows between Belgium and its neighbours (the
+  Netherlands, Germany, Luxembourg, France and the United Kingdom), also from Elia's Open
+  Data datasets.
 - Retrieve EPEX/SPOT electricity pricing data from the ENTSO-E website. ENTSO-E publishes
   this information at the European level. In this application, only data specific to the
   Belgian market is utilised.
@@ -91,15 +94,16 @@ Help options:
   -h, -help, --help  Print help message and exit
 
 Other options:
-  -sd, --start-date yyyyMMdd      Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105
+  -sd, --start-date yyyyMMdd      Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105, for cross-border flows (-cb) 20150101
   -ed, --end-date yyyyMMdd        End date, included; default the start date. A period has at most 31 days
   -nh, --no-header                No header
   -ap, --add-production-data      Report overall production by source
   -pr, --prices                   Report day-ahead prices (EUR/MWh) for Belgium from ENTSO-E instead, as a separate CSV. Needs an API key
+  -cb, --cross-border             Report the physical cross-border flows (MW) per neighbouring country and their net sum instead, as a separate CSV: positive is export, negative import
   -ak, --api-key key              ENTSO-E API key for -pr and -pp, default the environment variable ENTSOE_API_KEY (preferred)
   -rc, --refresh-cache            Ignore cached data: retrieve it again and update the cache
   -par, --parallelism days        Number of days of Elia data retrieved in parallel, default 4 (prices are retrieved in one request)
-  -pp, --prepopulate              Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (from 20150105 with an API key for prices, else 20200101). -sd and -ed limit the period
+  -pp, --prepopulate              Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (cross-border flows up to 8 days ago), from 20150101. -sd and -ed limit the period
   -pi, --pacing-interval seconds  With -pp: pause after each chunk of 31 days for which data was retrieved, default 1 second
   -v, --version                   Print the version and exit
 ```
@@ -207,6 +211,34 @@ can end tomorrow at most. ENTSO-E takes 10 to 20 seconds per request, whatever i
 so all days of a period that are not cached are retrieved in a single request. `-pr`
 cannot be combined with `-ap`.
 
+### Cross-border flows
+
+`-cb` prints the physical flows across Belgium's borders instead, per quarter of an hour
+and in MW, as a separate CSV: one column per neighbouring country and their net sum. A
+positive value is export from Belgium, a negative value import into Belgium:
+
+```
+eliaods -cb -sd 20261217
+DateTime;DateTime UTC;Netherlands (MW);Germany (MW);Luxembourg (MW);France (MW);United Kingdom (MW);Net (MW)
+2026-12-17 00:00;2026-12-17T00:00:00+01:00;-1835.203;-996.276;46.963;864.114;1026.128;-894.274
+...
+```
+
+The flows come from two Elia datasets:
+[ods026](https://opendata.elia.be/explore/dataset/ods026) has the validated flows up to
+yesterday, and [ods160](https://opendata.elia.be/explore/dataset/ods160) the
+near-real-time flows of today, about 15 minutes behind. Elia replaces the near-real-time
+flows by validated ones after a few days. One request per day retrieves the flows of all
+borders (two for today and yesterday, as yesterday may not be complete in ods026 yet).
+
+The flows start on 1 January 2015, and the period can end today at most. Not every border
+existed then: Luxembourg starts on 1 October 2017, the United Kingdom (Nemo Link) on
+1 December 2018 and Germany (ALEGrO) on 21 September 2020. Before those dates, the
+border's column is 0. A flow Elia has not published (yet) is `nan`, and so is the net sum
+then: Elia publishes the validated flows across the German border a day later than the
+others, so yesterday's German column can still be `nan`. `-cb` cannot be combined with
+`-ap` or `-pr`.
+
 ### Measurements not published (yet)
 
 Elia publishes forecasts before measurements: for the rest of today, and for days in the
@@ -242,8 +274,7 @@ Start it as described in [Running the `eliaods` web
 application](#running-the-eliaods-web-application) and browse to <http://localhost:9000>.
 The period (from/to, at most 31 days) is kept in the URL (e.g.
 `/?date=2026-11-24&end=2026-11-30`), so a view can be bookmarked. A period starts on
-5 January 2015 at the earliest, the first day with day-ahead prices; without prices, on
-1 January 2020, the first day of Elia's data.
+1 January 2015 at the earliest, the first day with cross-border flows.
 
 ![The top of the page for 9 to 16 December 2025: the period controls, the status line, the summary tiles and the photovoltaic and wind charts](docs/images/overview.png)
 
@@ -251,16 +282,20 @@ Under the title are the period controls: the dates, ‹ and › to move the peri
 length, -1M/+1M and -1Y/+1Y to move it by a month or a year, and -3d/+4d for the days
 around today. The status line names the period and what is missing, such as days that
 could not be retrieved. The tiles sum up the period for the sources with data: energy per
-source with its peak and forecast, total production, battery storage and the average
-day-ahead price.
+source with its peak and forecast and total production on the first row; battery storage,
+the cross-border exchange and the average day-ahead price on the second. The cross-border
+tile gives the net exchange of Belgium, the sum of the flows with all neighbours (positive
+is a net export, negative a net import), and the exchange with each neighbour. Quarter
+hours in which a border has not been published yet are left out, and the tile says so.
 
 ### Data availability
 
 The sources start on different dates: production per fuel type on 1 January 2020, PV and
-wind on 1 October 2020, and day-ahead prices on 5 January 2015. They also end
-differently: production data stops at the last quarter of an hour Elia has published,
-prices at tomorrow (published around 14:00), and PV and wind continue as forecasts. The
-page shows each source where it has data: before 2020, only the prices.
+wind on 1 October 2020, cross-border flows on 1 January 2015 and day-ahead prices on
+5 January 2015. They also end differently: production data and cross-border flows stop at
+the last quarter of an hour Elia has published, prices at tomorrow (published around
+14:00), and PV and wind continue as forecasts. The page shows each source where it has
+data: before 2020, only the cross-border flows and the prices.
 
 Above the tiles, a timeline shows for each source where in the period its data is
 available, forecast only (dashed) or not available. A source without data in the period
@@ -271,8 +306,9 @@ source at that moment and how long it lasts:
 
 ### Charts
 
-The charts of a period can be zoomed (slider, or scroll in a chart), all together.
-Hovering a chart shows the time line, with its values, in all of them:
+The vertical axis of each chart names its quantity and unit, such as "Power (MW)" or
+"Price (€/MWh)". The charts of a period can be zoomed (slider, or scroll in a chart), all
+together. Hovering a chart shows the time line, with its values, in all of them:
 
 ![Hovering Saturday 13 December 12:45 in the photovoltaic chart shows the time line and the values of that moment in the wind, photovoltaic + wind and load factor charts too](docs/images/linked-time.png)
 
@@ -289,6 +325,16 @@ Elia publishes production data hours later than its PV and wind measurements. Wh
 is no production data (yet), the production mix continues with the measured offshore wind,
 onshore wind and solar power, in a faded shade. These are not counted in the total
 production tile, nor in the production columns of the data table.
+
+Two charts show the cross-border flows, above zero export from Belgium and below zero
+import into Belgium. "Cross-border flows" is a time chart like the others: per quarter of
+an hour, the flow with each neighbouring country and the net flow, in MW. "Daily
+cross-border exchange" sums them up per day, in GWh: a bar per neighbour. Hovering a day
+gives its values and the net sum, and "Daily values as a table" shows them all. Today
+counts only the quarter hours so far, and a border Elia has not published (yet) has no bar
+or line. As in the daily price statistics, clicking a day focuses all time charts on it:
+
+![The cross-border flows of Saturday 13 December 2025 per quarter hour, and the daily exchange of 9 to 16 December 2025 with that day highlighted](docs/images/cross-border.png)
 
 Once the options have scrolled out of view, a compact bar at the top keeps the period at
 hand: move it with ‹ and ›, or go back up with "Options ↑". It also has a short version
@@ -357,7 +403,9 @@ application's identifier: qualifier `org`, organisation `eloots` and application
 `EliaCache.platformDirectory`). It is the same for every user; only the home directory
 (`~`, `%LOCALAPPDATA%`) differs.
 
-Each day is a JSON file in `v2/<region>/<yyyy-MM-dd>.json`. Day-ahead prices are cached
+Each day is a JSON file in `v2/<region>/<yyyy-MM-dd>.json`. Cross-border flows are cached
+in `v2/cross-border/<yyyy-MM-dd>.json` once a day is more than 7 days old, when Elia has
+replaced its near-real-time flows by validated ones. Day-ahead prices are cached
 separately, in `prices-v1/BE/<yyyy-MM-dd>.json`, as soon as a day is complete (published
 prices do not change), so also tomorrow's. Elia may revise published data; to retrieve a
 day again and update the cache, use `-rc` on the command line or add `refresh=true` to the
@@ -377,8 +425,9 @@ eliaods -pp -pi 5
 
 It retrieves every day that is not cached yet, from 2 days ago back to the first day
 of each source: Elia's PV and wind data from 1 October 2020, its production data from 1
-January 2020 and, with an ENTSO-E API key, day-ahead prices from 5 January 2015. Days
-after 2 days ago are not cached anyway (see above). The days are retrieved newest first,
+January 2020, its cross-border flows from 1 January 2015 (up to 8 days ago) and, with an
+ENTSO-E API key, day-ahead prices from 5 January 2015. Later days are not cached anyway
+(see above). The days are retrieved newest first,
 in chunks of 31 days, with a pause after each chunk for which data was retrieved: 1 second
 by default, or the number of seconds given with `-pi`. Within a chunk, `-par` days of Elia
 data are retrieved in parallel, and the prices in one request.
@@ -393,8 +442,9 @@ Days that could not be retrieved, or whose data is not complete, are listed at t
 stderr, and the exit status is then not 0. Days already cached are not retrieved again: an
 interrupted run continues where it stopped when `-pp` is started again, and running it
 again retries the days that failed. `-sd` and `-ed` limit the period, e.g. to the last
-year. `-pp` cannot be combined with `-pr`, `-ap`, `-nh` or `-rc`.
+year. `-pp` cannot be combined with `-pr`, `-cb`, `-ap`, `-nh` or `-rc`.
 
-An empty cache takes about 35,000 requests to Elia, most of them for production data (12
+An empty cache takes about 40,000 requests to Elia, most of them for production data (12
 per day), and some 140 to ENTSO-E, each of which takes 10 to 20 seconds: about two hours
-in all (75 days took under 4 minutes). The cache then takes about 180 MB.
+in all (75 days took under 4 minutes). The cache then takes about 250 MB, of which some
+70 MB are cross-border flows.

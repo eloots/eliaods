@@ -1,8 +1,17 @@
-@(parallelism: Int, maxPeriodDays: Int, forecastDays: Int, pricesEnabled: Boolean, earliestDate: String, pvWindStart: String, productionStart: String, pricesStart: String)
+@(parallelism: Int, maxPeriodDays: Int, forecastDays: Int, pricesEnabled: Boolean, earliestDate: String, pvWindStart: String, productionStart: String, pricesStart: String, crossBorderStart: String)
 
 @* The heading and tab title mention pricing when prices can be shown; charts.js keeps them in step with the page *@
 @heading(withPrices: Boolean) = @{ if withPrices then "Belgian electricity generation and pricing" else "Belgian electricity generation" }
 @pageTitle(withPrices: Boolean) = @{ heading(withPrices) + (if withPrices then " — Elia and ENTSO-E open data" else " — Elia open data") }
+
+@* Under the caption of a chart per day: how to focus on a day in all charts, and back (see showZoom in charts.js) *@
+@zoomLine = {
+          <p class="zoom-line" hidden>
+            <svg class="zoom-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.04 9.69a.5.5 0 0 1 .65-.65l11 4.5a.5.5 0 0 1-.07.95l-4.35 1.04a1 1 0 0 0-.74.74l-1.04 4.35a.5.5 0 0 1-.95.07z"/></svg>
+            <span class="zoom-hint">Click a day to focus on it in all charts</span>
+            <span class="zoom-state" hidden><span class="zoom-day"></span> · <button type="button" class="button small zoom-reset">Show whole period</button> <span class="key-hint">(Esc)</span></span>
+          </p>
+}
 
 <!DOCTYPE html>
 <html lang="en">
@@ -14,7 +23,7 @@
   <script src="@routes.Assets.versioned("lib/echarts/dist/echarts.min.js")" defer></script>
   <script src="@routes.Assets.versioned("javascripts/charts.js")" defer></script>
 </head>
-<body data-parallelism="@parallelism" data-max-period-days="@maxPeriodDays" data-forecast-days="@forecastDays" data-prices-enabled="@pricesEnabled" data-earliest-date="@earliestDate" data-pv-wind-start="@pvWindStart" data-production-start="@productionStart" data-prices-start="@pricesStart">
+<body data-parallelism="@parallelism" data-max-period-days="@maxPeriodDays" data-forecast-days="@forecastDays" data-prices-enabled="@pricesEnabled" data-earliest-date="@earliestDate" data-pv-wind-start="@pvWindStart" data-production-start="@productionStart" data-prices-start="@pricesStart" data-cross-border-start="@crossBorderStart">
   <!-- Shown once the options at the top have scrolled out of view: the period shown, moving it, and the way back -->
   <div id="sticky-bar" class="sticky-bar" inert>
     <div class="sticky-inner">
@@ -30,7 +39,7 @@
     <header class="page-header">
       <div>
         <h1 id="page-heading">@heading(pricesEnabled)</h1>
-        <p class="subtitle">Photovoltaic, wind and production per fuel type from the Elia open data platform, per 15 minutes.</p>
+        <p class="subtitle">Photovoltaic, wind, production per fuel type and cross-border flows from the Elia open data platform, per 15 minutes.</p>
       </div>
       <form id="controls" class="controls">
         <button type="button" class="button" data-shift-months="-12" aria-label="One year back">-1Y</button>
@@ -88,21 +97,30 @@
         <div id="chart-fossil" class="chart"></div>
       </figure>
       <figure id="card-prices" class="card" hidden>
-        <figcaption><h2>Day-ahead price<span class="period"></span></h2><p>EPEX SPOT, Belgian bidding zone, EUR/MWh. Each price applies to its hour (up to 29 September 2025) or quarter hour.</p></figcaption>
+        <figcaption><h2>Day-ahead price<span class="period"></span></h2><p>EPEX SPOT, Belgian bidding zone, €/MWh. Each price applies to its hour (up to 29 September 2025) or quarter hour.</p></figcaption>
         <div id="chart-prices" class="chart"></div>
       </figure>
       <figure id="card-price-stats" class="card" hidden>
-        <figcaption><h2>Daily price statistics<span class="period"></span></h2><p>Day-ahead price per day: range (minimum to maximum), 20th to 80th percentile and median, EUR/MWh</p>
-          <p id="zoom-line" class="zoom-line" hidden>
-            <svg class="zoom-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4.1 12 6"/><path d="m5.1 8-2.9-.8"/><path d="m6 12-1.9 2"/><path d="M7.2 2.2 8 5.1"/><path d="M9.04 9.69a.5.5 0 0 1 .65-.65l11 4.5a.5.5 0 0 1-.07.95l-4.35 1.04a1 1 0 0 0-.74.74l-1.04 4.35a.5.5 0 0 1-.95.07z"/></svg>
-            <span id="zoom-hint">Click a day to focus on it in all charts</span>
-            <span id="zoom-state" hidden><span id="zoom-day"></span> · <button type="button" id="zoom-reset" class="button small">Show whole period</button> <span class="key-hint">(Esc)</span></span>
-          </p></figcaption>
+        <figcaption><h2>Daily price statistics<span class="period"></span></h2><p>Day-ahead price per day: range (minimum to maximum), 20th to 80th percentile and median, €/MWh</p>
+          @zoomLine</figcaption>
         <div id="chart-price-stats" class="chart"></div>
       </figure>
       <figure id="card-production" class="card wide" hidden>
         <figcaption><h2>Production mix<span class="period"></span></h2><p>Generated power by fuel type, stacked, MW. Storage shows discharging only: Elia does not publish charging. <span id="production-mix-continued" hidden>Faded: measured wind and solar only, where Elia has no data for the other sources (yet).</span></p></figcaption>
         <div id="chart-production" class="chart tall"></div>
+      </figure>
+      <figure id="card-cross-border-flows" class="card wide" hidden>
+        <figcaption><h2>Cross-border flows<span class="period"></span></h2><p>Physical flow with each neighbouring country and net, per quarter hour, MW: above zero export from Belgium, below zero import into Belgium</p></figcaption>
+        <div id="chart-cross-border-flows" class="chart"></div>
+      </figure>
+      <figure id="card-cross-border" class="card wide" hidden>
+        <figcaption><h2>Daily cross-border exchange<span class="period"></span></h2><p>Physical energy exchanged per day with each neighbouring country, GWh: above zero export from Belgium, below zero import into Belgium</p>
+          @zoomLine</figcaption>
+        <div id="chart-cross-border" class="chart"></div>
+        <details class="inline-table">
+          <summary>Daily values as a table</summary>
+          <div class="table-scroll"><table id="cross-border-table"></table></div>
+        </details>
       </figure>
     </section>
 
@@ -112,7 +130,7 @@
     </details>
 
     <footer class="footer">
-      Source: <a href="https://opendata.elia.be">Elia Open Data</a> — datasets ods032/ods209/ods210 (PV), ods031/ods086 (wind), ods201 (production).@if(pricesEnabled) { Day-ahead prices: <a href="https://transparency.entsoe.eu">ENTSO-E Transparency Platform</a>.}
+      Source: <a href="https://opendata.elia.be">Elia Open Data</a> — datasets ods032/ods209/ods210 (PV), ods031/ods086 (wind), ods201 (production), ods026/ods160 (cross-border flows).@if(pricesEnabled) { Day-ahead prices: <a href="https://transparency.entsoe.eu">ENTSO-E Transparency Platform</a>.}
     </footer>
   </main>
 </body>

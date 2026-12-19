@@ -11,6 +11,9 @@ Met de CLI-applicatie kun je:
   België.
 - Productiegegevens van andere energiebronnen (kernenergie, batterijopslag, waterkracht,
   ...) ophalen, eveneens uit de Open Data-datasets van Elia.
+- De fysieke grensoverschrijdende stromen tussen België en zijn buurlanden (Nederland,
+  Duitsland, Luxemburg, Frankrijk en het Verenigd Koninkrijk) ophalen, eveneens uit de
+  Open Data-datasets van Elia.
 - EPEX SPOT-elektriciteitsprijzen ophalen van de website van ENTSO-E. ENTSO-E publiceert
   deze informatie op Europees niveau. Deze applicatie gebruikt alleen de gegevens voor de
   Belgische markt.
@@ -91,15 +94,16 @@ Help options:
   -h, -help, --help  Print help message and exit
 
 Other options:
-  -sd, --start-date yyyyMMdd      Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105
+  -sd, --start-date yyyyMMdd      Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105, for cross-border flows (-cb) 20150101
   -ed, --end-date yyyyMMdd        End date, included; default the start date. A period has at most 31 days
   -nh, --no-header                No header
   -ap, --add-production-data      Report overall production by source
   -pr, --prices                   Report day-ahead prices (EUR/MWh) for Belgium from ENTSO-E instead, as a separate CSV. Needs an API key
+  -cb, --cross-border             Report the physical cross-border flows (MW) per neighbouring country and their net sum instead, as a separate CSV: positive is export, negative import
   -ak, --api-key key              ENTSO-E API key for -pr and -pp, default the environment variable ENTSOE_API_KEY (preferred)
   -rc, --refresh-cache            Ignore cached data: retrieve it again and update the cache
   -par, --parallelism days        Number of days of Elia data retrieved in parallel, default 4 (prices are retrieved in one request)
-  -pp, --prepopulate              Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (from 20150105 with an API key for prices, else 20200101). -sd and -ed limit the period
+  -pp, --prepopulate              Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (cross-border flows up to 8 days ago), from 20150101. -sd and -ed limit the period
   -pi, --pacing-interval seconds  With -pp: pause after each chunk of 31 days for which data was retrieved, default 1 second
   -v, --version                   Print the version and exit
 ```
@@ -211,6 +215,35 @@ over een request, ongeacht de lengte ervan, dus alle dagen van een periode die n
 cache zitten, worden in één request opgehaald. `-pr` kan niet gecombineerd worden met
 `-ap`.
 
+### Grensoverschrijdende stromen
+
+`-cb` toont in plaats daarvan de fysieke stromen over de Belgische grenzen, per kwartier
+en in MW, als een aparte CSV: één kolom per buurland en hun nettosom. Een positieve waarde
+is export uit België, een negatieve waarde import naar België:
+
+```
+eliaods -cb -sd 20261217
+DateTime;DateTime UTC;Netherlands (MW);Germany (MW);Luxembourg (MW);France (MW);United Kingdom (MW);Net (MW)
+2026-12-17 00:00;2026-12-17T00:00:00+01:00;-1835.203;-996.276;46.963;864.114;1026.128;-894.274
+...
+```
+
+De stromen komen uit twee datasets van Elia:
+[ods026](https://opendata.elia.be/explore/dataset/ods026) bevat de gevalideerde stromen
+tot gisteren, en [ods160](https://opendata.elia.be/explore/dataset/ods160) de
+bijna-realtime stromen van vandaag, zo'n 15 minuten achter. Elia vervangt de
+bijna-realtime stromen na enkele dagen door gevalideerde. Eén request per dag haalt de
+stromen van alle grenzen op (twee voor vandaag en gisteren, omdat gisteren in ods026
+misschien nog niet volledig is).
+
+De stromen beginnen op 1 januari 2015, en de periode kan hoogstens vandaag eindigen. Niet
+elke grens bestond toen al: Luxemburg begint op 1 oktober 2017, het Verenigd Koninkrijk
+(Nemo Link) op 1 december 2018 en Duitsland (ALEGrO) op 21 september 2020. Vóór die datums
+is de kolom van de grens 0. Een stroom die Elia (nog) niet gepubliceerd heeft, is `nan`,
+en de nettosom dan ook: Elia publiceert de gevalideerde stromen over de Duitse grens een
+dag later dan de andere, dus de Duitse kolom van gisteren kan nog `nan` zijn. `-cb` kan
+niet gecombineerd worden met `-ap` of `-pr`.
+
 ### Metingen die (nog) niet gepubliceerd zijn
 
 Elia publiceert voorspellingen vóór metingen: voor de rest van vandaag en voor dagen in de
@@ -248,26 +281,31 @@ Start ze zoals beschreven in [De `eliaods` webapplicatie
 uitvoeren](#de-eliaods-webapplicatie-uitvoeren) en surf naar <http://localhost:9000>. De
 periode (van/tot, hoogstens 31 dagen) staat in de URL (bv.
 `/?date=2026-11-24&end=2026-11-30`), zodat je een weergave als bladwijzer kunt bewaren.
-Een periode begint ten vroegste op 5 januari 2015, de eerste dag met day-aheadprijzen;
-zonder prijzen op 1 januari 2020, de eerste dag van Elia's gegevens.
+Een periode begint ten vroegste op 1 januari 2015, de eerste dag met grensoverschrijdende
+stromen.
 
 ![De bovenkant van de pagina voor 9 tot 16 december 2025: de periodekeuze, de statusregel, de samenvattende tegels en de grafieken voor fotovoltaïsche energie en wind](docs/images/overview.png)
 
 Onder de titel staat de periodekeuze: de datums, ‹ en › om de periode met haar eigen
-lengte te verschuiven, -1M/+1M en -1Y/+1Y om ze een maand of een jaar te verschuiven,
-en -3d/+4d voor de dagen rond vandaag. De statusregel noemt de periode en wat ontbreekt,
+lengte te verschuiven, -1M/+1M en -1Y/+1Y om ze een maand of een jaar te verschuiven, en
+-3d/+4d voor de dagen rond vandaag. De statusregel noemt de periode en wat ontbreekt,
 zoals dagen die niet opgehaald konden worden. De tegels vatten de periode samen voor de
-bronnen met gegevens: de energie per bron met haar piek en voorspelling, de totale
-productie, de batterijopslag en de gemiddelde day-aheadprijs.
+bronnen met gegevens: op de eerste rij de energie per bron met haar piek en voorspelling,
+en de totale productie; op de tweede de batterijopslag, de grensoverschrijdende
+uitwisseling en de gemiddelde day-aheadprijs. De tegel "Cross-border" geeft de
+netto-uitwisseling van België, de som van de stromen met alle buurlanden (positief is een
+netto-export, negatief een netto-import), en de uitwisseling met elk buurland. Kwartieren
+waarin een grens nog niet gepubliceerd is, tellen niet mee, en de tegel vermeldt dat.
 
 ### Beschikbaarheid van de gegevens
 
 De bronnen beginnen op verschillende datums: de productie per energiebron op 1 januari
-2020, PV en wind op 1 oktober 2020 en de day-aheadprijzen op 5 januari 2015. Ze eindigen
-ook verschillend: de productiegegevens stoppen bij het laatste kwartier dat Elia
-gepubliceerd heeft, de prijzen bij morgen (gepubliceerd rond 14:00), en PV en wind gaan
-verder met voorspellingen. De pagina toont elke bron waar ze gegevens heeft: vóór 2020
-alleen de prijzen.
+2020, PV en wind op 1 oktober 2020, de grensoverschrijdende stromen op 1 januari 2015 en
+de day-aheadprijzen op 5 januari 2015. Ze eindigen ook verschillend: de productiegegevens
+en de grensoverschrijdende stromen stoppen bij het laatste kwartier dat Elia gepubliceerd
+heeft, de prijzen bij morgen (gepubliceerd rond 14:00), en PV en wind gaan verder met
+voorspellingen. De pagina toont elke bron waar ze gegevens heeft: vóór 2020 alleen de
+grensoverschrijdende stromen en de prijzen.
 
 Boven de tegels toont een beschikbaarheidstijdlijn (de kaart "Data availability") per
 bron waar in de periode haar gegevens beschikbaar zijn, alleen voorspeld (gestreept) of
@@ -279,9 +317,10 @@ bron de toestand op dat moment en hoe lang die duurt:
 
 ### Grafieken
 
-De grafieken van een periode kun je samen in- en uitzoomen (met de schuifbalk, of door in
-een grafiek te scrollen). Als je met de muis over een grafiek beweegt, verschijnt de
-tijdlijn met haar waarden in alle grafieken:
+De verticale as van elke grafiek vermeldt de grootheid en de eenheid, zoals "Power (MW)"
+of "Price (€/MWh)". De grafieken van een periode kun je samen in- en uitzoomen (met de
+schuifbalk, of door in een grafiek te scrollen). Als je met de muis over een grafiek
+beweegt, verschijnt de tijdlijn met haar waarden in alle grafieken:
 
 ![De muis op zaterdag 13 december 12:45 in de grafiek van fotovoltaïsche energie toont de tijdlijn en de waarden van dat moment ook in de grafieken voor wind, fotovoltaïsche energie + wind en de load factors](docs/images/linked-time.png)
 
@@ -299,6 +338,17 @@ Elia publiceert productiegegevens uren later dan zijn metingen van PV en wind. W
 (nog) geen productiegegevens zijn, loopt de productiemix door met het gemeten vermogen van
 wind op zee, wind op land en zon, in een fletsere tint. Dat vermogen telt niet mee in de
 tegel voor de totale productie, en ook niet in de productiekolommen van de gegevenstabel.
+
+Twee grafieken tonen de grensoverschrijdende stromen, boven nul export uit België en onder
+nul import naar België. "Cross-border flows" is een tijdgrafiek zoals de andere: per
+kwartier de stroom met elk buurland en de nettostroom, in MW. "Daily cross-border
+exchange" telt ze per dag op, in GWh: een staaf per buurland. Beweeg je met de muis over
+een dag, dan zie je zijn waarden en de nettosom, en "Daily values as a table" toont ze
+allemaal. Vandaag telt alleen de kwartieren tot nu, en een grens die Elia (nog) niet
+gepubliceerd heeft, heeft geen staaf of lijn. Net als bij de dagelijkse prijsstatistieken
+focust een klik op een dag alle tijdgrafieken op die dag:
+
+![De grensoverschrijdende stromen van zaterdag 13 december 2025 per kwartier, en de dagelijkse uitwisseling van 9 tot 16 december 2025 met die dag gemarkeerd](docs/images/cross-border.png)
 
 Zodra de opties uit beeld gescrold zijn, houdt een compacte balk bovenaan de periode bij
 de hand: verschuif ze met ‹ en ›, of ga terug naar boven met "Options ↑". Ze bevat ook een
@@ -368,12 +418,14 @@ van de applicatie: qualifier `org`, organisatie `eloots` en applicatie `eliaods`
 de pakketnaam `org.eloots.eliaods` (zie `EliaCache.platformDirectory`). Ze is voor elke
 gebruiker dezelfde; alleen de thuismap (`~`, `%LOCALAPPDATA%`) verschilt.
 
-Elke dag is een JSON-bestand in `v2/<regio>/<yyyy-MM-dd>.json`. Day-aheadprijzen worden
-apart bewaard, in `prices-v1/BE/<yyyy-MM-dd>.json`, zodra een dag volledig is
-(gepubliceerde prijzen veranderen niet), dus ook die van morgen. Elia kan gepubliceerde
-gegevens herzien; om een dag opnieuw op te halen en de cache bij te werken, gebruik je
-`-rc` op de command line of voeg je `refresh=true` toe aan de request van de web-API. De
-cache leeg je door de map te verwijderen.
+Elke dag is een JSON-bestand in `v2/<regio>/<yyyy-MM-dd>.json`. Grensoverschrijdende
+stromen worden bewaard in `v2/cross-border/<yyyy-MM-dd>.json` zodra een dag meer dan 7
+dagen oud is, wanneer Elia zijn bijna-realtime stromen door gevalideerde vervangen heeft.
+Day-aheadprijzen worden apart bewaard, in `prices-v1/BE/<yyyy-MM-dd>.json`, zodra een dag
+volledig is (gepubliceerde prijzen veranderen niet), dus ook die van morgen. Elia kan
+gepubliceerde gegevens herzien; om een dag opnieuw op te halen en de cache bij te werken,
+gebruik je `-rc` op de command line of voeg je `refresh=true` toe aan de request van de
+web-API. De cache leeg je door de map te verwijderen.
 
 ### De cache vullen
 
@@ -389,12 +441,13 @@ eliaods -pp -pi 5
 
 Het haalt elke dag op die nog niet in de cache zit, van 2 dagen geleden terug tot de
 eerste dag van elke bron: de PV- en windgegevens van Elia vanaf 1 oktober 2020, zijn
-productiegegevens vanaf 1 januari 2020 en, met een ENTSO-E API-sleutel, de
-day-aheadprijzen vanaf 5 januari 2015. Latere dagen komen toch niet in de cache (zie
-hierboven). De dagen worden van nieuw naar oud opgehaald, in blokken van 31 dagen, met een
-pauze na elk blok waarvoor gegevens opgehaald werden: standaard 1 seconde, of het aantal
-seconden dat je met `-pi` opgeeft. Binnen een blok worden telkens `-par` dagen van Elia
-tegelijk opgehaald, en de prijzen in één request.
+productiegegevens vanaf 1 januari 2020, zijn grensoverschrijdende stromen vanaf 1 januari
+2015 (tot 8 dagen geleden) en, met een ENTSO-E API-sleutel, de day-aheadprijzen vanaf 5
+januari 2015. Latere dagen komen toch niet in de cache (zie hierboven). De dagen worden
+van nieuw naar oud opgehaald, in blokken van 31 dagen, met een pauze na elk blok waarvoor
+gegevens opgehaald werden: standaard 1 seconde, of het aantal seconden dat je met `-pi`
+opgeeft. Binnen een blok worden telkens `-par` dagen van Elia tegelijk opgehaald, en de
+prijzen in één request.
 
 `-pp` toont zijn voortgang op stdout, één regel per blok, bv.:
 
@@ -407,9 +460,9 @@ op het einde opgesomd, op stderr, en de exitstatus is dan niet 0. Dagen die al i
 zitten, worden niet opnieuw opgehaald: een onderbroken run gaat verder waar hij stopte als
 je `-pp` opnieuw start, en een nieuwe run probeert de mislukte dagen opnieuw. `-sd` en
 `-ed` beperken de periode, bv. tot het laatste jaar. `-pp` kan niet gecombineerd worden
-met `-pr`, `-ap`, `-nh` of `-rc`.
+met `-pr`, `-cb`, `-ap`, `-nh` of `-rc`.
 
-Een lege cache vullen kost ongeveer 35.000 requests naar Elia, de meeste voor
+Een lege cache vullen kost ongeveer 40.000 requests naar Elia, de meeste voor
 productiegegevens (12 per dag), en een 140-tal naar ENTSO-E, die elk 10 tot 20 seconden
 duren: in totaal ongeveer twee uur (75 dagen duurden minder dan 4 minuten). De cache is
-daarna ongeveer 180 MB groot.
+daarna ongeveer 250 MB groot, waarvan zo'n 70 MB grensoverschrijdende stromen.

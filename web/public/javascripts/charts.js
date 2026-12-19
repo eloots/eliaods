@@ -68,6 +68,18 @@
   const EARLIEST_DATE = document.body.dataset.earliestDate || "2020-01-01";
   const PV_WIND_START = document.body.dataset.pvWindStart || EARLIEST_DATE;
   const PRODUCTION_START = document.body.dataset.productionStart || EARLIEST_DATE;
+  const CROSS_BORDER_START = document.body.dataset.crossBorderStart || EARLIEST_DATE;
+  /** The borders of the cross-border flows (see CrossBorderJson), and their net sum: positive is export */
+  const CROSS_BORDER_KEYS = ["netherlands", "germany", "luxembourg", "france", "unitedKingdom", "net"];
+  /** The borders in the order of the cross-border chart, with their colour (the categorical slots in order, which are
+   *  validated for adjacent bars) and the first day of their interconnection (as in CrossBorder.Border) */
+  const BORDERS = [
+    { key: "netherlands", name: "Netherlands", color: "--series-1", first: "2015-01-01" },
+    { key: "germany", name: "Germany", color: "--series-2", first: "2020-09-21" },
+    { key: "luxembourg", name: "Luxembourg", color: "--series-3", first: "2017-10-01" },
+    { key: "france", name: "France", color: "--series-4", first: "2015-01-01" },
+    { key: "unitedKingdom", name: "United Kingdom", color: "--series-5", first: "2018-12-01" },
+  ];
 
   // The Elia data has a sample per quarter hour; prices are per hour (up to 29 September 2025) or quarter hour
   const QUARTER_HOUR_MS = 15 * 60_000;
@@ -90,10 +102,16 @@
   // ---------- formatting ----------
   const nf0 = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
   const nf1 = new Intl.NumberFormat(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+  // With a sign, e.g. for flows: + export, − import
+  const nfSigned1 = new Intl.NumberFormat(undefined, {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+    signDisplay: "exceptZero",
+  });
   const fmtMW = (v) => (v == null ? "–" : `${nf0.format(v)} MW`);
   const fmtPct = (v) => (v == null ? "–" : `${nf1.format(v)} %`);
   const nf2 = new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const fmtPrice = (v) => (v == null ? "–" : `${nf2.format(v)} EUR/MWh`);
+  const fmtPrice = (v) => (v == null ? "–" : `${nf2.format(v)} €/MWh`);
   const fmtTime = (ms) => new Date(ms).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
   const fmtDate = (ms) => new Date(ms).toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" });
   // A moment in the payload: the time, preceded by the date when the payload spans several days
@@ -139,11 +157,16 @@
     };
   }
 
-  function baseOption(t, { yFormatter, valueFormatter, legend = true }) {
+  /** The common option of the charts. yName titles the value axis with its quantity and unit, e.g. "Power (MW)". */
+  function baseOption(t, { yFormatter, valueFormatter, yName, legend = true }) {
     return {
       animationDuration: 300,
       textStyle: { fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif" },
-      grid: { left: 8, right: 16, top: legend ? 36 : 12, bottom: multiDay ? 40 : 8, containLabel: true },
+      grid: { left: 8, right: 16, top: legend ? 36 : 12, bottom: multiDay ? 40 : 8,
+        // The plot area leaves room for the axis labels and the axis title (ECharts 6; containLabel covers only labels)
+        outerBoundsMode: "same",
+        outerBoundsContain: "all",
+      },
       legend: legend
         ? // A line series draws its own legend icon: a stretch of its line (dashed for a dashed series) with a symbol
           // on top. The transparent item style hides that symbol, so the icon shows just the line style.
@@ -179,6 +202,12 @@
         : [],
       yAxis: {
         type: "value",
+        // The title runs along the axis, rotated, so it takes little width
+        name: yName,
+        nameLocation: "middle",
+        nameRotate: 90,
+        nameGap: 12,
+        nameTextStyle: { color: t.muted },
         axisLabel: { color: t.muted, formatter: yFormatter },
         splitLine: { lineStyle: { color: t.grid } },
       },
@@ -204,7 +233,8 @@
   function chart(id) {
     if (!charts[id]) {
       charts[id] = echarts.init($(id), null, { renderer: "canvas" });
-      if (id === "chart-price-stats") initDayClick(charts[id]);
+      if (id === "chart-price-stats") initDayClick(charts[id], () => statsDays);
+      else if (id === "chart-cross-border") initDayClick(charts[id], () => crossBorderDays);
       else charts[id].on("datazoom", onDataZoom);
     }
     // The time charts are connected: hovering one shows the time line in all of them, and for a period zooming one
@@ -267,7 +297,7 @@
     const pvColor = cssVar("--series-1");
     const windColor = cssVar("--series-2");
 
-    const mwOpts = { yFormatter: (v) => nf0.format(v), valueFormatter: fmtMW };
+    const mwOpts = { yFormatter: (v) => nf0.format(v), valueFormatter: fmtMW, yName: "Power (MW)" };
 
     renderTimeline(t);
 
@@ -305,7 +335,7 @@
       });
       chart("chart-loadfactor").setOption(
         {
-          ...baseOption(t, { yFormatter: (v) => `${v} %`, valueFormatter: fmtPct }),
+          ...baseOption(t, { yFormatter: (v) => nf0.format(v), valueFormatter: fmtPct, yName: "Load factor (%)" }),
           series: [
             line("PV", points(ts, pct(pv.loadFactor)), pvColor),
             line("Wind", points(ts, pct(wind.loadFactor)), windColor),
@@ -438,6 +468,8 @@
 
     renderPrices(t);
     renderPriceStats(t);
+    renderCrossBorderFlows(t);
+    renderCrossBorder(t);
 
     echarts.connect("time");
     // Drawing a chart again resets its zoom: a picked day is shown again (e.g. when the prices arrive)
@@ -489,7 +521,7 @@
       }
     });
 
-    const option = baseOption(t, { yFormatter: (v) => nf0.format(v), valueFormatter: fmtPrice, legend: false });
+    const option = baseOption(t, { yFormatter: (v) => nf0.format(v), valueFormatter: fmtPrice, yName: "Price (€/MWh)", legend: false });
     // The whole period, also when prices are missing for its last days
     option.xAxis.min = Date.parse(`${prices.start}T00:00:00`);
     option.xAxis.max = Date.parse(`${addDays(prices.end, 1)}T00:00:00`);
@@ -560,7 +592,7 @@
     const rangeColor = t.muted;
     const RANGE_OPACITY = 0.45;
 
-    const option = baseOption(t, { yFormatter: (v) => nf0.format(v), valueFormatter: fmtPrice });
+    const option = baseOption(t, { yFormatter: (v) => nf0.format(v), valueFormatter: fmtPrice, yName: "Price (€/MWh)" });
     delete option.dataZoom;
     option.grid.bottom = 8;
     option.xAxis = {
@@ -680,11 +712,192 @@
     );
   }
 
+  // ---------- cross-border flows ----------
+  /** Per day of the period: the energy exchanged with each neighbour and in all (net), GWh, from the quarter hours
+   *  with a value; positive is export. A border without interconnection yet on the day has `connected` false and no
+   *  value; a border or net without any value on the day is null. `quarters` counts the quarter hours with a net value,
+   *  of `expected`: fewer for today, or when a border is not published yet. */
+  function dailyCrossBorder() {
+    const cb = payload.crossBorder;
+    const byDay = new Map();
+    payload.gridDays.forEach((day, i) => {
+      if (!byDay.has(day)) byDay.set(day, []);
+      byDay.get(day).push(i);
+    });
+    const gwh = (arr, indices) => {
+      const known = indices.filter((i) => arr[i] != null);
+      return known.length ? (known.reduce((acc, i) => acc + arr[i], 0) * 0.25) / 1000 : null;
+    };
+    return [...byDay].map(([date, indices]) => ({
+      date,
+      borders: BORDERS.map((b) => ({ ...b, connected: date >= b.first, value: gwh(cb[b.key], indices) })),
+      net: gwh(cb.net, indices),
+      quarters: indices.filter((i) => cb.net[i] != null).length,
+      expected: indices.length,
+    }));
+  }
+
+  const fmtGWh = (v) => (v == null ? "–" : `${nf1.format(v)} GWh`);
+  /** A flow with its direction, e.g. "1.2 GWh export" */
+  const fmtFlow = (v) => (v == null ? "–" : `${nf1.format(Math.abs(v))} GWh ${v >= 0 ? "export" : "import"}`);
+
+  /** Per quarter hour, a line per border and the net flow, MW: a time chart, zoomed and hovered with the others */
+  function renderCrossBorderFlows(t) {
+    const cb = payload.crossBorder;
+    const card = $("card-cross-border-flows");
+    card.hidden = !cb.loading && !CROSS_BORDER_KEYS.some((k) => cb[k].some((v) => v != null));
+    if (card.hidden) return;
+    const c = chart("chart-cross-border-flows");
+    const option = baseOption(t, { yFormatter: (v) => nf0.format(v), valueFormatter: fmtMW, yName: "Flow (MW)" });
+    // The zero line: export above it, import below (the dates stay at the bottom)
+    option.xAxis.axisLine = { onZero: false, lineStyle: { color: t.baseline } };
+    const zero = {
+      silent: true,
+      symbol: "none",
+      label: { show: false },
+      lineStyle: { color: t.baseline, type: "solid", width: 1 },
+      data: [{ yAxis: 0 }],
+    };
+    c.setOption(
+      {
+        ...option,
+        series: [
+          ...BORDERS.map((b) => line(b.name, points(payload.grid, cb[b.key]), cssVar(b.color))),
+          { ...line("Net", points(payload.grid, cb.net), t.text), markLine: zero },
+        ],
+      },
+      true
+    );
+    if (cb.loading) showLoading(c, t, "Loading cross-border flows…");
+    else c.hideLoading();
+  }
+
+  /** The days of the daily cross-border chart, by category index */
+  let crossBorderDays = [];
+
+  /** Per day, a bar per border: the energy exchanged, up for export, down for import. A day without flows keeps its
+   *  place on the axis. Below the chart, the same values as a table. */
+  function renderCrossBorder(t) {
+    const cb = payload.crossBorder;
+    const card = $("card-cross-border");
+    card.hidden = !cb.loading && !CROSS_BORDER_KEYS.some((k) => cb[k].some((v) => v != null));
+    if (card.hidden) return;
+    const c = chart("chart-cross-border");
+    // A category axis per day: not connected to the time axes of the other charts
+    c.group = "";
+    if (cb.loading) showLoading(c, t, "Loading cross-border flows…");
+    else c.hideLoading();
+
+    const days = dailyCrossBorder();
+    crossBorderDays = days.map((d) => d.date);
+    const zoomedIndex = crossBorderDays.indexOf(zoomedDay);
+    const option = baseOption(t, { yFormatter: (v) => nf0.format(v), valueFormatter: fmtGWh, yName: "Energy (GWh)" });
+    delete option.dataZoom;
+    option.grid.bottom = 8;
+    option.xAxis = {
+      type: "category",
+      data: days.map((d) => fmtDate(Date.parse(`${d.date}T00:00:00`))),
+      // The zero line: export above it, import below
+      axisLine: { onZero: true, lineStyle: { color: t.baseline } },
+      axisTick: { show: false },
+      axisLabel: { color: t.muted, hideOverlap: true },
+    };
+    option.legend = {
+      ...option.legend,
+      itemWidth: 12,
+      itemHeight: 12,
+      itemStyle: undefined,
+      data: BORDERS.map((b) => ({ name: b.name, icon: "roundRect", itemStyle: { color: cssVar(b.color), opacity: 1 } })),
+    };
+    option.tooltip = {
+      trigger: "axis",
+      axisPointer: { type: "shadow", shadowStyle: { color: t.grid, opacity: 0.4 } },
+      backgroundColor: t.surface,
+      borderColor: t.grid,
+      textStyle: { color: t.text, fontSize: 12 },
+      formatter: (params) => {
+        const d = days[params[0].dataIndex];
+        const row = (label, value, bold = false) => `<div style="display:flex;gap:12px;justify-content:space-between">
+            <span>${label}</span><span style="font-variant-numeric:tabular-nums;font-weight:${bold ? 700 : 400}">${value}</span></div>`;
+        const partial =
+          d.quarters > 0 && d.quarters < d.expected ? ` · ${d.quarters} of ${d.expected} quarter hours` : "";
+        const markers = Object.fromEntries(params.map((p) => [p.seriesName, p.marker]));
+        return (
+          `<div style="color:${t.muted};margin-bottom:4px">${fmtLongDate(d.date)}${partial}</div>` +
+          d.borders
+            .map((b) =>
+              row(
+                `${markers[b.name] ?? ""}${b.name}`,
+                !b.connected ? "not connected yet" : b.value == null ? "not published (yet)" : fmtFlow(b.value)
+              )
+            )
+            .join("") +
+          row("Net", fmtFlow(d.net), true)
+        );
+      },
+    };
+    const series = BORDERS.map((b, k) => ({
+      name: b.name,
+      type: "bar",
+      // The rounded end is the value's end: at the top for export, at the bottom for import
+      data: days.map((d) => {
+        const v = d.borders[k].value;
+        return v == null ? null : { value: v, itemStyle: { borderRadius: v >= 0 ? [4, 4, 0, 0] : [0, 0, 4, 4] } };
+      }),
+      itemStyle: { color: cssVar(b.color) },
+      barMaxWidth: 24,
+      barGap: "10%",
+      barCategoryGap: "30%",
+      emphasis: { focus: "series" },
+    }));
+    // The day shown in the time charts: a light band behind its group of bars (last, so the tooltip's first series stays
+    // a border)
+    series.push({
+      name: "Shown day",
+      type: "custom",
+      silent: true,
+      data: zoomedIndex >= 0 ? [[zoomedIndex]] : [],
+      encode: { x: 0 },
+      renderItem: (params, api) => {
+        const x = api.coord([api.value(0), 0])[0];
+        const width = api.size([1, 0])[0];
+        return {
+          type: "rect",
+          shape: { x: x - width / 2, y: params.coordSys.y, width, height: params.coordSys.height },
+          style: { fill: t.grid, opacity: 0.6 },
+        };
+      },
+      tooltip: { show: false },
+      z: 0,
+    });
+    c.setOption({ ...option, series }, true);
+    renderCrossBorderTable(days);
+  }
+
+  function renderCrossBorderTable(days) {
+    const cell = (b) => (!b.connected ? "–" : b.value == null ? "n/a" : nf1.format(b.value));
+    const head = `<thead><tr><th>Day</th>${BORDERS.map((b) => `<th>${b.name}</th>`).join("")}<th>Net</th></tr></thead>`;
+    const body = days
+      .map(
+        (d) =>
+          `<tr><td>${fmtDate(Date.parse(`${d.date}T00:00:00`))}${
+            d.quarters > 0 && d.quarters < d.expected ? ` (${d.quarters} of ${d.expected} quarter hours)` : ""
+          }</td>${d.borders.map((b) => `<td>${cell(b)}</td>`).join("")}` +
+          `<td>${d.net == null ? "n/a" : nf1.format(d.net)}</td></tr>`
+      )
+      .join("");
+    $("cross-border-table").innerHTML =
+      `<caption>GWh; positive is export, negative import. – not connected yet, n/a not published (yet)</caption>` +
+      head +
+      `<tbody>${body}</tbody>`;
+  }
+
   // ---------- data availability timeline ----------
   /** The sources, as rows of the timeline (top to bottom) */
   const TIMELINE_ROWS = [
     { key: "pvWind", label: "PV and wind" },
     { key: "production", label: "Production mix" },
+    { key: "crossBorder", label: "Cross-border flows" },
     ...(PRICES_ENABLED ? [{ key: "prices", label: "Day-ahead prices" }] : []),
   ];
   /** The height of a bar, and of a row: a bar plus a narrow gap, so that the rows stay apart and their labels fit */
@@ -705,18 +918,26 @@
       for (let q = iv.start; q < iv.end; q += QUARTER_HOUR_MS) priced.add(q);
     });
     const productionArrays = PRODUCTION_KEYS.map((k) => production[k]);
+    const crossBorderArrays = CROSS_BORDER_KEYS.map((k) => payload.crossBorder[k]);
     return {
       pvWind: grid.map((_, i) =>
         any([pv.measured, wind.measured], i) ? "available" : any([pv.forecast, wind.forecast], i) ? "forecast" : null
       ),
       production: grid.map((_, i) => (any(productionArrays, i) ? "available" : null)),
+      crossBorder: grid.map((_, i) => (any(crossBorderArrays, i) ? "available" : null)),
       prices: grid.map((q) => (priced.has(q) ? "available" : null)),
     };
   }
 
   /** The source of the row is still being retrieved */
   const timelineLoading = (key) =>
-    key === "production" ? payload.productionLoading : key === "prices" ? Boolean(prices?.loading) : false;
+    key === "production"
+      ? payload.productionLoading
+      : key === "crossBorder"
+        ? payload.crossBorder.loading
+        : key === "prices"
+          ? Boolean(prices?.loading)
+          : false;
 
   /** The stretch of quarter hours around index i with the same state, as [first index, last index] */
   function runAround(states, i) {
@@ -883,14 +1104,15 @@
     showZoom();
   }
 
-  /** A click on a day's column in the daily price statistics shows that day in all time charts; again: the period */
-  function initDayClick(c) {
+  /** A click on a day's column in a chart per day (`days` gives its days by category index) shows that day in all time
+   *  charts; again: the period */
+  function initDayClick(c, days) {
     const zr = c.getZr();
     const dayAt = (e) => {
       const point = [e.offsetX, e.offsetY];
-      if (!multiDay || !statsDays.length || !c.containPixel("grid", point)) return null;
+      if (!multiDay || !days().length || !c.containPixel("grid", point)) return null;
       const index = Math.round(c.convertFromPixel({ gridIndex: 0 }, point)[0]);
-      return statsDays[index] ?? null;
+      return days()[index] ?? null;
     };
     zr.on("mousemove", (e) => zr.setCursorStyle(dayAt(e) ? "pointer" : "default"));
     zr.on("click", (e) => {
@@ -901,17 +1123,27 @@
     });
   }
 
-  /** The zoom line under the statistics chart's caption, the highlighted day and the time charts' period labels */
+  /** The charts per day: they show the whole period, and a click on a day focuses the time charts on it */
+  const DAY_CARDS = ["card-price-stats", "card-cross-border"];
+
+  /** The zoom lines under the captions of the charts per day, their highlighted day and the time charts' period
+   *  labels */
   function showZoom() {
-    const line = $("zoom-line");
-    line.hidden = !multiDay || $("card-price-stats").hidden;
-    $("zoom-hint").hidden = zoomed;
-    $("zoom-state").hidden = !zoomed;
-    $("zoom-day").textContent = zoomedDay ? `Focused on ${fmtDate(dayStartMs(zoomedDay))} in all charts` : "Zoomed in";
+    DAY_CARDS.forEach((id) => {
+      const card = $(id);
+      card.querySelector(".zoom-line").hidden = !multiDay || card.hidden;
+      card.querySelector(".zoom-hint").hidden = zoomed;
+      card.querySelector(".zoom-state").hidden = !zoomed;
+      card.querySelector(".zoom-day").textContent = zoomedDay
+        ? `Focused on ${fmtDate(dayStartMs(zoomedDay))} in all charts`
+        : "Zoomed in";
+    });
     // The time charts' titles name what they show, e.g. for a screenshot
     const label = zoomedDay ? periodLabel(zoomedDay, zoomedDay) : shownPeriod;
-    document.querySelectorAll("figure.card:not(#card-price-stats) .period").forEach((el) => (el.textContent = label));
+    const timeCards = DAY_CARDS.map((id) => `:not(#${id})`).join("");
+    document.querySelectorAll(`figure.card${timeCards} .period`).forEach((el) => (el.textContent = label));
     if (!$("card-price-stats").hidden && charts["chart-price-stats"]) renderPriceStats(theme());
+    if (!$("card-cross-border").hidden && charts["chart-cross-border"]) renderCrossBorder(theme());
   }
 
   function renderTiles(ts) {
@@ -975,6 +1207,7 @@
       const hoursDischarging = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(quartersDischarging * hours);
       tiles.push({
         label: "Battery storage (discharged)",
+        rowStart: true,
         ...(batteryMWh < 10_000 ? { value: batteryMWh, unit: "MWh", format: nf0 } : { value: batteryMWh / 1000 }),
         detail: quartersDischarging
           ? [
@@ -983,6 +1216,56 @@
               `${nf1.format((batteryMWh / 1000 / totalGWh) * 100)} % of production`,
             ].join(" · ")
           : "no discharging",
+      });
+    }
+
+    // The net cross-border exchange of Belgium: positive is export, negative import
+    const cb = payload.crossBorder;
+    const netKnown = cb.net.flatMap((v, i) => (v == null ? [] : [i]));
+    if (!cb.loading && netKnown.length) {
+      const netGWh = energyGWh(cb.net);
+      const last = netKnown[netKnown.length - 1];
+      // The largest net flow, in either direction
+      const peakAt = netKnown.reduce((a, i) => (Math.abs(cb.net[i]) > Math.abs(cb.net[a]) ? i : a));
+      // Quarter hours without a net flow though a border has a value: the borders not published (yet) there
+      const gapIdx = ts.flatMap((_, i) =>
+        i < last && cb.net[i] == null && BORDERS.some((b) => cb[b.key][i] != null) ? [i] : []
+      );
+      const missing = BORDERS.filter((b) => gapIdx.some((i) => cb[b.key][i] == null && payload.gridDays[i] >= b.first));
+      const gaps = gapIdx.length;
+      const detail = [
+        `peak ${cb.net[peakAt] >= 0 ? "export" : "import"} ${fmtMW(Math.abs(cb.net[peakAt]))} at ${fmtWhen(ts[peakAt])}`,
+        // The period goes on after the last published flow, e.g. today
+        ...(last < ts.length - 1 ? [`until ${fmtWhen(ts[last])}`] : []),
+        ...(gaps
+          ? [
+              `excludes ${gaps} quarter hour${gaps > 1 ? "s" : ""}: ${missing.map((b) => b.name).join(", ")} not published (yet)`,
+            ]
+          : []),
+      ];
+      // Per neighbour connected during the period: its swatch (as in the charts), name and signed total
+      const perCountry = document.createElement("div");
+      perCountry.className = "countries";
+      BORDERS.filter((b) => payload.end >= b.first).forEach((b) => {
+        const gwh = cb[b.key].some((v) => v != null) ? energyGWh(cb[b.key]) : null;
+        const name = document.createElement("span");
+        name.className = "country";
+        name.innerHTML = `<span class="swatch-dot"></span>`;
+        name.querySelector(".swatch-dot").style.background = cssVar(b.color);
+        name.append(b.name);
+        const value = document.createElement("span");
+        value.className = "country-value";
+        value.textContent = gwh == null ? "–" : `${nfSigned1.format(gwh)} GWh`;
+        perCountry.append(name, value);
+      });
+      tiles.push({
+        label: "Cross-border",
+        value: netGWh,
+        format: nfSigned1,
+        unit: `GWh net ${netGWh >= 0 ? "export" : "import"}`,
+        extra: perCountry,
+        wide: true,
+        detail: detail.join(" · "),
       });
     }
 
@@ -996,15 +1279,18 @@
       tiles.push({
         label: "Day-ahead price (average)",
         value: average,
-        unit: "EUR/MWh",
+        unit: "€/MWh",
         detail: `min ${fmtPrice(min.price)} at ${fmtWhen(min.start)} · max ${fmtPrice(max.price)} at ${fmtWhen(max.start)}`,
       });
     }
 
     $("tiles").replaceChildren(
-      ...tiles.map(({ label, value, unit = "GWh", format = nf1, detail }) => {
+      ...tiles.map(({ label, value, unit = "GWh", format = nf1, detail, extra, wide = false, rowStart = false }) => {
         const el = document.createElement("div");
         el.className = "tile";
+        // The tiles of storage, exchange and prices start a second row; a wide tile takes two columns
+        el.classList.toggle("row-start", rowStart);
+        el.classList.toggle("wide", wide);
         el.innerHTML = `<div class="label"></div><div class="value"></div><div class="detail"></div>`;
         el.querySelector(".label").textContent = label;
         el.querySelector(".value").textContent = format.format(value);
@@ -1013,6 +1299,7 @@
         unitEl.textContent = unit;
         el.querySelector(".value").append(unitEl);
         el.querySelector(".detail").textContent = detail;
+        if (extra) el.querySelector(".detail").before(extra);
         return el;
       })
     );
@@ -1043,7 +1330,7 @@
       intervals.forEach((iv) => {
         for (let q = iv.start; q < iv.end; q += QUARTER_HOUR_MS) byQuarter.set(q, iv.price);
       });
-      columns.push(["Day-ahead price", ts.map((t) => byQuarter.get(t) ?? null), "EUR/MWh", nf2]);
+      columns.push(["Day-ahead price", ts.map((t) => byQuarter.get(t) ?? null), "€/MWh", nf2]);
     }
     const head = `<thead><tr><th>${multiDay ? "Date and time" : "Time"}</th>${columns.map(([n, , unit = "MW"]) => `<th>${n} (${unit})</th>`).join("")}</tr></thead>`;
     // The quarter hours with data: not those of days without any (e.g. after the last day with forecasts)
@@ -1083,20 +1370,34 @@
   }
 
   async function fetchJson(url) {
-    const response = await fetch(url);
+    const response = await fetchRetrying(url);
     const json = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(json.error || `${response.status} ${response.statusText}`);
     return json;
+  }
+
+  /** fetch, tried again when the request fails without a response: headless Chrome (as used by docs/screenshots.py)
+   *  sometimes cancels requests that are made right after the charts are drawn */
+  async function fetchRetrying(url, attempts = 3) {
+    for (let attempt = 1; ; attempt++) {
+      try {
+        return await fetch(url);
+      } catch (e) {
+        if (attempt >= attempts) throw e;
+        await new Promise((resolve) => setTimeout(resolve, 200 * attempt));
+      }
+    }
   }
 
   /** One day of PV and wind data */
   const fetchDay = (day) => fetchJson(`/api/day?date=${encodeURIComponent(day)}`);
   /** One day of production data */
   const fetchProduction = (day) => fetchJson(`/api/production?date=${encodeURIComponent(day)}`);
+  const fetchCrossBorder = (day) => fetchJson(`/api/cross-border?date=${encodeURIComponent(day)}`);
 
   /** Day-ahead prices for the period, per day (days without prices carry an error) */
   async function fetchPrices(start, end) {
-    const response = await fetch(`/api/prices?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
+    const response = await fetchRetrying(`/api/prices?start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`);
     const json = await response.json().catch(() => ({}));
     if (!response.ok) throw new Error(json.error || `${response.status} ${response.statusText}`);
     return json.days;
@@ -1117,7 +1418,13 @@
   /** The status line of the last load, kept so that it can be redrawn when the prices arrive */
   let lastStatus = null;
   const showStatus = () =>
-    lastStatus && setStatus(lastStatus.text, false, [...lastStatus.warnings, ...productionNotes(), ...priceNotes()]);
+    lastStatus &&
+    setStatus(lastStatus.text, false, [
+      ...lastStatus.warnings,
+      ...productionNotes(),
+      ...crossBorderNotes(),
+      ...priceNotes(),
+    ]);
 
   /** Notes about the production data for the status line */
   function productionNotes() {
@@ -1128,6 +1435,16 @@
     const byReason = new Map();
     payload.productionFailed.forEach(({ day, error }) => byReason.set(error, [...(byReason.get(error) ?? []), day]));
     return [...byReason].map(([reason, days]) => `No production data for ${dayRanges(days)}: ${reason}`);
+  }
+
+  /** Notes about the cross-border flows for the status line */
+  function crossBorderNotes() {
+    const cb = payload?.crossBorder;
+    if (!cb) return [];
+    if (cb.loading) return [`Loading cross-border flows… ${cb.done} of ${cb.total} days`];
+    const byReason = new Map();
+    cb.failed.forEach(({ day, error }) => byReason.set(error, [...(byReason.get(error) ?? []), day]));
+    return [...byReason].map(([reason, days]) => `No cross-border flows for ${dayRanges(days)}: ${reason}`);
   }
 
   /** Applies fn to all items, at most `limit` at a time; the results are in the order of the items */
@@ -1168,6 +1485,8 @@
       productionDone: 0,
       productionTotal: 0,
       productionFailed: [],
+      // Per border and net, in MW (a border without interconnection yet stays null), and the progress of retrieving them
+      crossBorder: Object.assign(nulls(CROSS_BORDER_KEYS), { loading: false, done: 0, total: 0, failed: [] }),
     };
   }
 
@@ -1177,7 +1496,7 @@
       const i = p.gridIndex.get(Date.parse(s));
       if (i == null) return;
       Object.keys(target).forEach((k) => {
-        if (columns[k]) target[k][i] = columns[k][j];
+        if (columns[k] && Array.isArray(target[k])) target[k][i] = columns[k][j];
       });
     });
   }
@@ -1232,9 +1551,12 @@
     // from its start up to today. Production data takes 12 requests per day: it is retrieved after PV and wind.
     const pvWindDays = days.filter((day) => day >= PV_WIND_START);
     const productionDays = days.filter((day) => day >= PRODUCTION_START && day <= today());
+    const crossBorderDays = days.filter((day) => day >= CROSS_BORDER_START && day <= today());
     const next = emptyPayload(start, end);
     next.productionLoading = productionDays.length > 0;
     next.productionTotal = productionDays.length;
+    next.crossBorder.loading = crossBorderDays.length > 0;
+    next.crossBorder.total = crossBorderDays.length;
 
     const submit = $("controls").querySelector("button[type=submit]");
     submit.disabled = true;
@@ -1284,10 +1606,38 @@
     showStatus();
     dateNote = null;
 
+    // Production and cross-border flows are retrieved at the same time, sharing PARALLELISM requests: the flows take
+    // one or two requests to Elia per day, so they do not wait for all production days
+    const slots = limiter(PARALLELISM);
+    await Promise.all([
+      loadProduction(id, next, productionDays, slots),
+      loadCrossBorder(id, next, crossBorderDays, slots),
+    ]);
+  }
+
+  /** Runs tasks, at most `limit` at a time, in the order they were handed over */
+  function limiter(limit) {
+    let running = 0;
+    const waiting = [];
+    // A waiting task takes over the slot of the task that ends
+    const release = () => (waiting.length ? waiting.shift()() : running--);
+    return async (task) => {
+      if (running >= limit) await new Promise((resolve) => waiting.push(resolve));
+      else running++;
+      try {
+        return await task();
+      } finally {
+        release();
+      }
+    };
+  }
+
+  /** Retrieves the production data of the days into next, and shows it when all days are in */
+  async function loadProduction(id, next, productionDays, slots) {
     if (!productionDays.length) return;
     const productionResults = await mapWithConcurrency(productionDays, PARALLELISM, async (day) => {
       try {
-        return { day, data: await fetchProduction(day) };
+        return { day, data: await slots(() => fetchProduction(day)) };
       } catch (e) {
         return { day, error: e.message };
       } finally {
@@ -1304,6 +1654,30 @@
     });
     next.productionFailed = productionResults.filter((r) => r.error);
     next.productionLoading = false;
+    render();
+    showStatus();
+  }
+
+  /** Retrieves the cross-border flows of the days into next, and shows them when all days are in */
+  async function loadCrossBorder(id, next, days, slots) {
+    if (!days.length) return;
+    const cb = next.crossBorder;
+    const results = await mapWithConcurrency(days, PARALLELISM, async (day) => {
+      try {
+        return { day, data: await slots(() => fetchCrossBorder(day)) };
+      } catch (e) {
+        return { day, error: e.message };
+      } finally {
+        if (id === loadId) {
+          cb.done++;
+          showStatus();
+        }
+      }
+    });
+    if (id !== loadId) return;
+    results.filter((r) => r.data).forEach(({ data }) => place(next, cb, { ...data.flows, net: data.net }, data.timestamps));
+    cb.failed = results.filter((r) => r.error);
+    cb.loading = false;
     render();
     showStatus();
   }
@@ -1470,7 +1844,7 @@
     );
     initStickyBar();
     window.addEventListener("resize", () => Object.values(charts).forEach((c) => c.resize()));
-    $("zoom-reset").addEventListener("click", resetZoom);
+    document.querySelectorAll(".zoom-reset").forEach((button) => button.addEventListener("click", resetZoom));
     document.addEventListener("keydown", (e) => {
       if (e.key === "Escape" && zoomed) resetZoom();
     });

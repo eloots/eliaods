@@ -79,7 +79,8 @@ final case class Options(
     region: String = "Belgium",
     @Name("-sd")
     @ValueDescription("yyyyMMdd")
-    @HelpMessage("Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105")
+    @HelpMessage(
+      "Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105, for cross-border flows (-cb) 20150101")
     startDate: Option[DateTime] = None,
     @Name("-ed")
     @ValueDescription("yyyyMMdd")
@@ -95,6 +96,10 @@ final case class Options(
     @HelpMessage(
       "Report day-ahead prices (EUR/MWh) for Belgium from ENTSO-E instead, as a separate CSV. Needs an API key")
     prices: Boolean = false,
+    @Name("-cb")
+    @HelpMessage(
+      "Report the physical cross-border flows (MW) per neighbouring country and their net sum instead, as a separate CSV: positive is export, negative import")
+    crossBorder: Boolean = false,
     @Name("-ak")
     @ValueDescription("key")
     @HelpMessage("ENTSO-E API key for -pr and -pp, default the environment variable ENTSOE_API_KEY (preferred)")
@@ -109,7 +114,7 @@ final case class Options(
     parallelism: Int = EliaData.DefaultParallelism,
     @Name("-pp")
     @HelpMessage(
-      "Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (from 20150105 with an API key for prices, else 20200101). -sd and -ed limit the period")
+      "Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (cross-border flows up to 8 days ago), from 20150101. -sd and -ed limit the period")
     prepopulate: Boolean = false,
     @Name("-pi")
     @ValueDescription("seconds")
@@ -142,7 +147,9 @@ object Main extends Command[Options]:
       val startDate = options.startDate.fold(today)(_.toLocalDate)
       val endDate = options.endDate.fold(startDate)(_.toLocalDate)
 
+      if options.prices && options.crossBorder then fail("-pr and -cb each report a separate CSV: use one of them.")
       if options.prices then runPrices(options, startDate, endDate, today)
+      else if options.crossBorder then runCrossBorder(options, startDate, endDate, today)
       else runElia(options, startDate, endDate, today)
 
    /** The ENTSO-E API key: from -ak, or else from the environment */
@@ -152,6 +159,7 @@ object Main extends Command[Options]:
    private def runPrepopulate(options: Options, today: LocalDate): Nothing =
       val conflicting = Vector(
         "-pr" -> options.prices,
+        "-cb" -> options.crossBorder,
         "-ap" -> options.addProductionData,
         "-nh" -> options.noHeader,
         "-rc" -> options.refreshCache).collect { case (option, true) => option }
@@ -162,7 +170,7 @@ object Main extends Command[Options]:
 
       val key = apiKey(options)
       val lastDay = Prepopulate.lastDay(today)
-      val firstDay = if key.isDefined then DayAheadPrices.FirstDay else Prepopulate.ProductionFirstDay
+      val firstDay = CrossBorder.FirstDay
       val startDate = options.startDate.fold(firstDay)(_.toLocalDate)
       val endDate = options.endDate.fold(lastDay)(_.toLocalDate)
       if startDate.isBefore(firstDay) then
@@ -178,7 +186,8 @@ object Main extends Command[Options]:
          Vector(
            Prepopulate.eliaSource(options.region, options.parallelism),
            Prepopulate.productionSource(options.region, options.parallelism)) ++
-            key.map(Prepopulate.pricesSource(_))
+            key.map(Prepopulate.pricesSource(_)) :+
+            Prepopulate.crossBorderSource(options.parallelism, today)
       // Progress on stdout, problems on stderr
       println(s"Filling the cache from $endDate back to $startDate, with a pause of $pacing s per chunk.")
       val problems = Prepopulate.run(
@@ -212,6 +221,22 @@ object Main extends Command[Options]:
               s"$date: day-ahead prices have not been published (yet). Prices for tomorrow are published around 14:00.")
          case Failure(EliaData.DayFetchException(date, reason)) =>
             fail(s"$date: ${reason.getMessage}")
+         case Failure(reason) =>
+            fail(reason.getMessage)
+      }
+
+   private def runCrossBorder(options: Options, startDate: LocalDate, endDate: LocalDate, today: LocalDate): Unit =
+      if options.addProductionData then
+         fail("-cb reports cross-border flows only, as a separate CSV: it cannot be combined with -ap.")
+      CrossBorder.outOfRange(startDate, endDate, today).foreach(fail)
+
+      CrossBorder.fetchPeriod(startDate, endDate, options.refreshCache, options.parallelism) match {
+         case Success(data) =>
+            println(CrossBorder.formatCsv(data, options.noHeader).mkString("\n"))
+         case Failure(EliaData.DayFetchException(_, reason: CrossBorder.NoFlowsException)) =>
+            fail(reason.getMessage)
+         case Failure(EliaData.DayFetchException(date, reason)) =>
+            fail(s"$date: retrieving the cross-border flows from Elia failed: $reason")
          case Failure(reason) =>
             fail(reason.getMessage)
       }

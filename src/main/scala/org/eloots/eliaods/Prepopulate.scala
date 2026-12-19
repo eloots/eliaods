@@ -124,6 +124,20 @@ object Prepopulate:
         fetch = days => perDay(days, parallelism)(day => EliaData.fetchProduction(day, region, cache = cache)),
         lastDay = Some(EliaData.FirstDay.minusDays(1)))
 
+   /** Elia's cross-border flows, up to the last day that is cached: until then, its near-real-time flows can still be
+     * replaced by validated ones
+     */
+   def crossBorderSource(parallelism: Int, today: LocalDate, cache: EliaCache = EliaCache.default): Source =
+      Source(
+        name = "cross-border flows",
+        firstDay = CrossBorder.FirstDay,
+        isCached = day => cache.readCrossBorder(day).isDefined,
+        fetch = days => perDay(days, parallelism)(day => CrossBorder.fetch(day, cache = cache, today = today)),
+        lastDay = Some(crossBorderLastDay(today)))
+
+   /** The last day of which the cross-border flows are cached (see [[EliaCache.isCrossBorderComplete]]) */
+   def crossBorderLastDay(today: LocalDate): LocalDate = today.minusDays(EliaCache.MeasurementSettleDays + 1)
+
    /** ENTSO-E's day-ahead prices: the missing days of a chunk in one request */
    def pricesSource(apiKey: String, cache: PriceCache = PriceCache.default): Source =
       Source(

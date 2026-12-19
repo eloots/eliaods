@@ -21,8 +21,12 @@ omgevingsvariabele `ENTSOE_API_KEY` om day-aheadprijzen te tonen (zie
 
 De pagina haalt een periode dag per dag op, zodat dagen in de cache hergebruikt worden
 (zie [Cache](../README.nl.md#cache) in de README): eerst de gegevens van PV en wind, dan
-de productiegegevens, die 12 requests naar Elia per dag kosten. Een dag die niet opgehaald
-kan worden, wordt met een waarschuwing overgeslagen en als gat getoond.
+de productiegegevens, die 12 requests naar Elia per dag kosten, en de grensoverschrijdende
+stromen, één of twee requests per dag. Productiegegevens en grensoverschrijdende stromen
+worden tegelijk opgehaald en delen samen `eliaods.parallelism` requests. Een dag die niet
+opgehaald kan worden, wordt met een waarschuwing overgeslagen en als gat getoond. Een
+request die de browser annuleert voordat er een antwoord komt (alleen gezien in headless
+Chrome), wordt opnieuw gedaan, hoogstens twee keer.
 
 Elia ververst zijn bijna-realtime datasets om de paar minuten. Gedurende een twintigtal
 seconden ontbreken vandaag en de dagen erna dan, of zijn ze onvolledig. Zo'n dag wordt om
@@ -32,17 +36,17 @@ laden iets langer kan duren.
 De bronnen beginnen op verschillende datums. Dagen vóór de eerste dag van een bron worden
 niet opgevraagd, en de beschikbaarheidstijdlijn toont ze als niet beschikbaar. Geen
 periode kan vóór `eliaods.earliest-date` beginnen, of vóór de eerste dag van alle bronnen
-als die later valt: zonder ENTSO-E API-sleutel zijn er geen prijzen en begint een periode
-ten vroegste op 1 januari 2020.
+als die later valt (prijzen tellen alleen mee met een ENTSO-E API-sleutel).
 
 | Instelling | Standaard | |
 |---|---|---|
 | `eliaods.parallelism` | 4 | Aantal dagen dat tegelijk opgehaald wordt (1 = één dag tegelijk); ook de omgevingsvariabele `ELIAODS_PARALLELISM` |
 | `eliaods.max-period-days` | 31 | Maximaal aantal dagen van een periode |
-| `eliaods.earliest-date` | 2015-01-05 | De eerste dag waarop een periode kan beginnen, als een bron dan al gegevens heeft |
+| `eliaods.earliest-date` | 2015-01-01 | De eerste dag waarop een periode kan beginnen, als een bron dan al gegevens heeft |
 | `eliaods.data-start.production` | 2020-01-01 | De eerste dag van de productiegegevens (Elia-dataset ods201) |
 | `eliaods.data-start.pv-wind` | 2020-10-01 | De eerste dag van de gegevens van PV en wind |
 | `eliaods.data-start.prices` | 2015-01-05 | De eerste dag van de day-aheadprijzen |
+| `eliaods.data-start.cross-border` | 2015-01-01 | De eerste dag van de grensoverschrijdende stromen (Elia-datasets ods026 en ods160) |
 
 De requests naar Elia gebruiken een blokkerende HTTP-client en draaien daarom op een eigen
 threadpool, `elia-dispatcher`, in plaats van op de standaard execution context van Play.
@@ -74,7 +78,7 @@ statusregel genoemd.
 
 ## JSON-API
 
-De pagina haalt haar gegevens op bij drie endpoints, die je ook rechtstreeks kunt
+De pagina haalt haar gegevens op bij vier endpoints, die je ook rechtstreeks kunt
 gebruiken:
 
 - `GET /api/day?date=yyyy-MM-dd`: de gegevens van PV en wind voor een dag, per kwartier.
@@ -83,13 +87,19 @@ gebruiken:
   (`&refresh=true` haalt ze op)
 - `GET /api/production?date=yyyy-MM-dd`: de productie per energiebron voor een dag, per
   kwartier
+- `GET /api/cross-border?date=yyyy-MM-dd`: de fysieke grensoverschrijdende stromen voor
+  een dag, per kwartier, in MW: één array per grens (`netherlands`, `germany`,
+  `luxembourg`, `france`, `unitedKingdom`) en hun som, `net`. Positief is export,
+  negatief import. Een grens die op die dag nog geen interconnectie had, heeft geen array;
+  een stroom die Elia (nog) niet gepubliceerd heeft, is null, en `net` dan ook. Een dag
+  komt in de cache zodra hij meer dan 7 dagen oud is; dagen na vandaag antwoorden met 404
 - `GET /api/prices?start=yyyy-MM-dd&end=yyyy-MM-dd`: de day-aheadprijzen van een periode,
   per dag
 
 Vóór de eerste dag waarop een periode kan beginnen (zie [Gegevens van Elia
 ophalen](#gegevens-van-elia-ophalen)) antwoorden ze met 400. Daarna, maar vóór de eerste
-dag van hun bron, antwoorden `/api/day` en `/api/production` met 404, en geeft
-`/api/prices` voor elke dag zonder prijzen de reden.
+dag van hun bron, antwoorden `/api/day`, `/api/production` en `/api/cross-border` met 404,
+en geeft `/api/prices` voor elke dag zonder prijzen de reden.
 
 ## In productie
 

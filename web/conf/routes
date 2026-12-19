@@ -9,6 +9,10 @@ GET     /api/day            controllers.ChartsController.day(date: String, refre
 # Available from an earlier date than PV and wind data; cached and refreshed like /api/day.
 GET     /api/production     controllers.ChartsController.production(date: String, refresh: Boolean ?= false)
 
+# One day of physical cross-border flows (MW) per border as JSON, e.g. /api/cross-border?date=2026-12-08
+# Positive is export, negative import; cached once validated (after 7 days), refreshed like /api/day.
+GET     /api/cross-border   controllers.ChartsController.crossBorder(date: String, refresh: Boolean ?= false)
+
 # Day-ahead prices (EUR/MWh) for a period, per day, e.g. /api/prices?start=2026-12-01&end=2026-12-07
 # Days that are not cached are retrieved from ENTSO-E in one request; refresh=true retrieves all days again.
 GET     /api/prices         controllers.ChartsController.prices(start: String, end: String, refresh: Boolean ?= false)

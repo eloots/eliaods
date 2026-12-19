@@ -183,6 +183,31 @@ On the first day of the work, two parts were added:
     sources the card went from 216 to 148 pixels.
 \end{itemize}
 
+\section{Cross-border flows (19 December)}
+
+\begin{itemize}
+  \item Belgium's physical cross-border flows with its five neighbours (the Netherlands,
+    Germany, Luxembourg, France and the United Kingdom) are retrieved from Elia: validated
+    data up to yesterday, near-real-time data for today. They go back to 2015 and are
+    cached like the other sources.
+  \item A new CLI option, \opt{-cb} (\opt{-{}-cross-border}), prints them as CSV: one
+    column per neighbour and their net sum, positive for export, negative for import.
+    \opt{-pp} fills the cache with them too.
+  \item The web application shows them in two charts: the flows per quarter of an hour,
+    and a bar chart of the energy exchanged per day with each neighbour. Clicking a day
+    focuses all time charts on it.
+  \item The tiles are arranged in two rows, with a new tile for the net cross-border
+    exchange of the period and the exchange with each neighbour.
+  \item Every chart now names its quantity and unit on its vertical axis, such as
+    ``Power (MW)'' or ``Price (\texteuro/MWh)''; prices are shown in \texteuro/MWh.
+\end{itemize}
+
+\begin{figure}[h]
+  \centering
+  \includegraphics[width=0.9\textwidth]{cross-border.png}
+  \caption{The cross-border flows, focused on one day.}
+\end{figure}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -199,12 +224,12 @@ On the first day of the work, two parts were added:
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 40 \\
-    Releases & 3 (v0.3.0, v0.4.0, v0.5.0) \\
+    Commits on \texttt{main} since 11 December & 41 \\
+    Releases & 4 (v0.3.0 to v0.6.0) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\
     Documentation & English and Dutch \\
-    Cache after a full run & about 180\,MB \\
+    Cache after a full run & about 250\,MB \\
     \bottomrule
   \end{tabular}
 \end{center}
