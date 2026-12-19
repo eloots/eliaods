@@ -163,7 +163,7 @@
         const rows = params
           .map((p) => `<div style="display:flex;gap:12px;justify-content:space-between">
               <span>${p.marker}${p.seriesName}</span>
-              <b style="font-variant-numeric:tabular-nums">${valueFormatter(p.value[1])}</b></div>`)
+              <b style="font-variant-numeric:tabular-nums">${valueFormatter(p.value[1], p)}</b></div>`)
           .join("");
         return `<div style="color:${t.muted};margin-bottom:4px">${fmtWhen(params[0].value[0])}</div>${rows}`;
       },
@@ -174,7 +174,7 @@
   function baseOption(t, { yFormatter, valueFormatter, yName, legend = true }) {
     return {
       animationDuration: 300,
-      textStyle: { fontFamily: "system-ui, -apple-system, 'Segoe UI', sans-serif" },
+      textStyle: { fontFamily: FONT_FAMILY },
       grid: { left: 8, right: 16, top: legend ? 36 : 12, bottom: multiDay ? 40 : 8,
         // The plot area leaves room for the axis labels and the axis title (ECharts 6; containLabel covers only labels)
         outerBoundsMode: "same",
@@ -264,7 +264,24 @@
   const hasProduction = () => PRODUCTION_KEYS.some((k) => payload.production[k].some((v) => v != null));
 
   const WIND_FIELDS = ["windOffshore", "windOnshore"];
-  const CONTINUED = "continued-"; // the start of the ids of the series that continue the production mix
+  const CONTINUED = "continued-";
+  // The series that go with the production mix: the day-ahead price in a panel under it, and production − net export on it
+  const PRICE_ID = "price";
+  const USED_ID = "used";
+  const MIX_EXTRAS = [PRICE_ID, USED_ID];
+  const USED_NAME = "Production − net export (total consumption)";
+  // Legend icons of a solid and a dashed line
+  const SOLID_ICON = "path://M0,4 L24,4 L24,6 L0,6 Z";
+  const DASHED_ICON = "path://M0,4 L5,4 L5,5 L0,5 Z M8,4 L13,4 L13,5 L8,5 Z M16,4 L21,4 L21,5 L16,5 Z";
+  // The production mix with its panels: the height of the mix (as without panels), of a panel and above a panel, and
+  // the fixed room left of the plot areas for the axis labels and titles
+  const MIX_HEIGHT = 420;
+  const LEGEND_ROW = 24; // the height of a row of a legend (ECharts' default item gap of 10 included)
+  const FONT_FAMILY = "system-ui, -apple-system, 'Segoe UI', sans-serif";
+  const PANEL_HEIGHT = 220;
+  const PANEL_GAP = 28;
+  const MIX_LEFT = 72;
+  const MIX_NAME_GAP = 52; // the start of the ids of the series that continue the production mix
 
   /** Measured wind and solar power for the quarter hours without production data, which Elia publishes hours later than
    * its PV and wind measurements: { shown: [boolean], any, offshore, onshore, windTotal, solar }. The production values
@@ -399,12 +416,17 @@
 
     if (productionShown || continuation.any) {
       // Filled areas: a filled legend icon (their outline is the surface colour)
-      const productionOption = baseOption(t, mwOpts);
-      // Where the mix is continued, the tooltip only has wind and solar; elsewhere, only the production data
+      const productionOption = baseOption(t, {
+        ...mwOpts,
+        valueFormatter: (v, p) => (p?.seriesId === PRICE_ID ? fmtPrice(v) : fmtMW(v)),
+      });
+      // Where the mix is continued, the tooltip only has wind and solar; elsewhere, only the production data. The lines
+      // that go with the mix (production − net export, price) are there wherever they are known.
       const formatMix = productionOption.tooltip.formatter;
       productionOption.tooltip.formatter = (params) =>
         formatMix(
           params.filter((p) => {
+            if (MIX_EXTRAS.includes(p.seriesId)) return p.value[1] != null;
             const isContinued = p.seriesId.startsWith(CONTINUED);
             return isContinued === continuation.shown[p.dataIndex] && !(isContinued && p.value[1] == null);
           })
@@ -448,6 +470,84 @@
       continuedSeries
         .filter((s) => s.name === "Wind (total)")
         .forEach((s) => productionOption.legend.data.push({ name: s.name, itemStyle: s.itemStyle }));
+      // Panels under the mix, in the same chart (for now the day-ahead price). All plot areas share the time axis, the zoom
+      // and the hover line; their left edges are fixed, so that they line up.
+      const net = payload.crossBorder.net;
+      const panels = [];
+      const extraSeries = [];
+      if (net.some((v) => v != null)) {
+        // Production − net export (the net export as in the cross-border flows chart, negative for an import): what
+        // Belgium used. Above the stack Belgium imports the difference, below its top the
+        // part of the stack above the line is exported. Only where both are known.
+        const used = ts.map((_, i) => {
+          const produced = sumFields(production, ALL_PRODUCTION_FIELDS, i);
+          return produced == null || net[i] == null ? null : produced - net[i];
+        });
+        if (used.some((v) => v != null)) {
+          // A thin dashed line, so that the areas under it stay visible
+          const usedLine = line(USED_NAME, points(ts, used), t.text, { dashed: true });
+          extraSeries.push({ ...usedLine, id: USED_ID, z: 3, lineStyle: { ...usedLine.lineStyle, width: 1, type: [4, 3] } });
+          productionOption.legend.data.push({ name: USED_NAME, icon: DASHED_ICON, itemStyle: { color: t.text } });
+        }
+      }
+      const mixPrices = prices && !prices.loading ? pricesOnGrid(ts) : [];
+      if (mixPrices.some((v) => v != null)) {
+        panels.push({
+          yName: "Price (€/MWh)",
+          series: { ...line("Day-ahead price", points(ts, mixPrices), t.text), id: PRICE_ID, step: "end" },
+          legend: { name: "Day-ahead price", icon: SOLID_ICON, itemStyle: { color: t.text } },
+        });
+      }
+      const panelsHeight = panels.length * (PANEL_HEIGHT + PANEL_GAP);
+      const mixCard = $("chart-production");
+      // The legend may take more than one row: the plot area starts under it, and the chart grows by the extra rows
+      const legendTop = LEGEND_ROW * legendRows(productionOption.legend, mixCard.clientWidth) + 12;
+      const mixHeight = panels.length ? `${MIX_HEIGHT + panelsHeight + legendTop - productionOption.grid.top}px` : "";
+      if (mixCard.style.height !== mixHeight) {
+        mixCard.style.height = mixHeight;
+        charts["chart-production"]?.resize();
+      }
+      if (panels.length) {
+        // Without outer bounds, the bottom margin also holds the dates (which containLabel otherwise leaves room for)
+        const below = productionOption.grid.bottom + (multiDay ? 16 : 24);
+        const fixed = { left: MIX_LEFT, right: productionOption.grid.right, outerBoundsMode: "none" };
+        // Panel k (from 1) counted from the bottom: the last panel is at the bottom, with the dates under it
+        const bottomOf = (k) => below + (panels.length - k) * (PANEL_HEIGHT + PANEL_GAP);
+        productionOption.grid = [
+          { ...fixed, top: legendTop, bottom: below + panelsHeight },
+          ...panels.map((_, k) => ({ ...fixed, height: PANEL_HEIGHT, bottom: bottomOf(k + 1) })),
+        ];
+        const mixXAxis = productionOption.xAxis;
+        const noDates = { ...mixXAxis.axisLabel, show: false };
+        productionOption.xAxis = [mixXAxis, ...panels].map((_, k) => ({
+          ...mixXAxis,
+          gridIndex: k,
+          // The dates are under the last panel only
+          axisLabel: k === panels.length ? mixXAxis.axisLabel : noDates,
+        }));
+        const mixYAxis = productionOption.yAxis;
+        // All titles at the same distance from their axis, so that they line up
+        const titled = { nameGap: MIX_NAME_GAP, nameMoveOverlap: false };
+        productionOption.yAxis = [
+          { ...mixYAxis, ...titled, gridIndex: 0 },
+          ...panels.map((panel, k) => ({
+            ...mixYAxis,
+            ...titled,
+            gridIndex: k + 1,
+            name: panel.yName,
+            splitNumber: 5,
+            axisLabel: { ...mixYAxis.axisLabel, formatter: (v) => nf0.format(v) },
+          })),
+        ];
+        panels.forEach((panel, k) => {
+          extraSeries.push({ ...panel.series, xAxisIndex: k + 1, yAxisIndex: k + 1 });
+          productionOption.legend.data.push(panel.legend);
+        });
+        // Zooming moves all time axes; hovering any panel shows the line and the tooltip in all of them
+        const allAxes = productionOption.xAxis.map((_, k) => k);
+        productionOption.dataZoom = productionOption.dataZoom.map((z) => ({ ...z, xAxisIndex: allAxes }));
+        productionOption.axisPointer = { link: [{ xAxisIndex: "all" }] };
+      }
       chart("chart-production").setOption(
         {
           ...productionOption,
@@ -468,7 +568,9 @@
               itemStyle: { color },
               emphasis: { focus: "series" },
             };
-          }).concat(continuedSeries),
+          })
+            .concat(continuedSeries)
+            .concat(extraSeries),
         },
         true
       );
@@ -505,6 +607,32 @@
           return { start, end: start + day.resolutionMinutes * 60_000, price: day.prices[i] };
         })
       );
+  }
+
+  /** The number of rows a legend takes in a chart of the given width: its items are laid out left to right and wrap */
+  function legendRows(legend, width) {
+    const ctx = (legendRows.canvas ??= document.createElement("canvas")).getContext("2d");
+    ctx.font = `12px ${FONT_FAMILY}`;
+    let rows = 1;
+    let x = 0;
+    legend.data.forEach(({ name }) => {
+      const w = legend.itemWidth + 5 + ctx.measureText(name).width;
+      if (x > 0 && x + w > width) {
+        rows += 1;
+        x = 0;
+      }
+      x += w + 10;
+    });
+    return rows;
+  }
+
+  /** The day-ahead price of each grid point (the hour or quarter hour it falls in), or null */
+  function pricesOnGrid(ts) {
+    const byQuarter = new Map();
+    priceIntervals().forEach((iv) => {
+      for (let q = iv.start; q < iv.end; q += QUARTER_HOUR_MS) byQuarter.set(q, iv.price);
+    });
+    return ts.map((q) => byQuarter.get(q) ?? null);
   }
 
   /** Each price holds from its start until the next one: a step line. The last price before a day without prices (or
@@ -776,7 +904,7 @@
         ...option,
         series: [
           ...BORDERS.map((b) => line(b.name, points(payload.grid, cb[b.key]), cssVar(b.color))),
-          { ...line("Net", points(payload.grid, cb.net), t.text), markLine: zero },
+          { ...line("Net export", points(payload.grid, cb.net), t.text), markLine: zero },
         ],
       },
       true
@@ -889,7 +1017,7 @@
 
   function renderCrossBorderTable(days) {
     const cell = (b) => (!b.connected ? "–" : b.value == null ? "n/a" : nf1.format(b.value));
-    const head = `<thead><tr><th>Day</th>${BORDERS.map((b) => `<th>${b.name}</th>`).join("")}<th>Net</th></tr></thead>`;
+    const head = `<thead><tr><th>Day</th>${BORDERS.map((b) => `<th>${b.name}</th>`).join("")}<th>Net export</th></tr></thead>`;
     const body = days
       .map(
         (d) =>
@@ -1247,6 +1375,8 @@
       const missing = BORDERS.filter((b) => gapIdx.some((i) => cb[b.key][i] == null && payload.gridDays[i] >= b.first));
       const gaps = gapIdx.length;
       const detail = [
+        // The sign of the values in the tile, also of each neighbour's
+        "negative: net import, positive: net export",
         `peak ${cb.net[peakAt] >= 0 ? "export" : "import"} ${fmtMW(Math.abs(cb.net[peakAt]))} at ${fmtWhen(ts[peakAt])}`,
         // The period goes on after the last published flow, e.g. today
         ...(last < ts.length - 1 ? [`until ${fmtWhen(ts[last])}`] : []),
@@ -1336,15 +1466,7 @@
       columns.push(["All renewables + nuclear", production.allRenewablesAndNuclear]);
       columns.push(["Fossil gas", production.fossilGas], ["Fossil oil", production.fossilOil]);
     }
-    const intervals = priceIntervals();
-    if (intervals.length) {
-      // The price of the hour or quarter hour each sample falls in
-      const byQuarter = new Map();
-      intervals.forEach((iv) => {
-        for (let q = iv.start; q < iv.end; q += QUARTER_HOUR_MS) byQuarter.set(q, iv.price);
-      });
-      columns.push(["Day-ahead price", ts.map((t) => byQuarter.get(t) ?? null), "€/MWh", nf2]);
-    }
+    if (priceIntervals().length) columns.push(["Day-ahead price", pricesOnGrid(ts), "€/MWh", nf2]);
     const head = `<thead><tr><th>${multiDay ? "Date and time" : "Time"}</th>${columns.map(([n, , unit = "MW"]) => `<th>${n} (${unit})</th>`).join("")}</tr></thead>`;
     // The quarter hours with data: not those of days without any (e.g. after the last day with forecasts)
     const body = ts
