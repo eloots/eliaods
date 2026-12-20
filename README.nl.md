@@ -260,6 +260,15 @@ België. Andere ontbrekende metingen worden als `nan` getoond. Een dag met zulke
 komt pas in de cache als hij meer dan 7 dagen oud is: dan is een ontbrekende meting een
 blijvend gat.
 
+Enkele uren na middernacht verplaatst Elia de afgelopen dag van zijn bijna-realtime PV- en
+winddatasets naar zijn historische, en een tijdlang zit die dag in geen van beide: eerst
+wind, dan PV. Een dag zonder windgegevens wordt getoond met `nan` in de windkolommen.
+Terwijl de webapplicatie draait, samplet ze de PV- en windgegevens van vandaag elke 15
+minuten, en die samples vullen de metingen aan die Elia niet heeft, ook voor de command
+line tool (zie de
+[documentatie](docs/web-app.nl.md#bijna-realtime-pv--en-windgegevens-samplen) van de
+webapplicatie).
+
 ### Omgaan met gaten in de productiegegevens
 
 In de productiegegevens van Elia (`-ap`) ontbreken af en toe enkele kwartieren voor alle
@@ -432,12 +441,13 @@ stromen worden bewaard in `v2/cross-border/<yyyy-MM-dd>.json` zodra een dag meer
 dagen oud is, wanneer Elia zijn bijna-realtime stromen door gevalideerde vervangen heeft.
 De bijna-realtime stromen die de webapplicatie samplet, worden bewaard in
 `v2/cross-border-sampled/<yyyy-MM-dd>.json`, tot ods026 elke grens van de dag heeft, of
-hoogstens 7 dagen. Day-aheadprijzen worden apart bewaard, in
-`prices-v1/BE/<yyyy-MM-dd>.json`, zodra een dag volledig is (gepubliceerde prijzen
-veranderen niet), dus ook die van morgen. Elia kan gepubliceerde gegevens herzien; om een
-dag opnieuw op te halen en de cache bij te werken, gebruik je `-rc` op de command line of
-voeg je `refresh=true` toe aan de request van de web-API. De cache leeg je door de map te
-verwijderen.
+hoogstens 7 dagen; haar PV- en windsamples in `v2/pv-wind-sampled/<yyyy-MM-dd>.json`, tot
+de historische datasets van Elia elke meting van de dag hebben, of hoogstens 7 dagen.
+Day-aheadprijzen worden apart bewaard, in `prices-v1/BE/<yyyy-MM-dd>.json`, zodra een dag
+volledig is (gepubliceerde prijzen veranderen niet), dus ook die van morgen. Elia kan
+gepubliceerde gegevens herzien; om een dag opnieuw op te halen en de cache bij te werken,
+gebruik je `-rc` op de command line of voeg je `refresh=true` toe aan de request van de
+web-API. De cache leeg je door de map te verwijderen.
 
 ### De cache vullen
 

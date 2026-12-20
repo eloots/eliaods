@@ -255,6 +255,14 @@ hour before sunrise in Belgium. Other missing measurements are reported as `nan`
 with such measurements is cached only once it is more than 7 days old: by then, a missing
 measurement is a permanent gap.
 
+A few hours after midnight, Elia moves the day that ended from its near-real-time PV and
+wind datasets to its historical ones, and for a while that day is in neither: wind first,
+then PV. A day without wind data is reported with `nan` wind columns. While the web
+application runs, it samples today's PV and wind data every 15 minutes, and those samples
+fill in the measurements Elia does not have, for the command line tool too (see the web
+application's
+[documentation](docs/web-app.md#sampling-the-near-real-time-pv-and-wind-data)).
+
 ### Handling gaps in production data
 
 Elia's production data (`-ap`) occasionally misses some quarters of an hour for all fuel
@@ -417,7 +425,9 @@ Each day is a JSON file in `v2/<region>/<yyyy-MM-dd>.json`. Cross-border flows a
 in `v2/cross-border/<yyyy-MM-dd>.json` once a day is more than 7 days old, when Elia has
 replaced its near-real-time flows by validated ones. The near-real-time flows the web
 application samples are kept in `v2/cross-border-sampled/<yyyy-MM-dd>.json`, until ods026
-has every border of the day, or at most 7 days. Day-ahead prices are cached
+has every border of the day, or at most 7 days; its PV and wind samples in
+`v2/pv-wind-sampled/<yyyy-MM-dd>.json`, until Elia's historical datasets have every
+measurement of the day, or at most 7 days. Day-ahead prices are cached
 separately, in `prices-v1/BE/<yyyy-MM-dd>.json`, as soon as a day is complete (published
 prices do not change), so also tomorrow's. Elia may revise published data; to retrieve a
 day again and update the cache, use `-rc` on the command line or add `refresh=true` to the

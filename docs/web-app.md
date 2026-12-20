@@ -103,7 +103,7 @@ than the others. So, once a day has ended, its flows across that border, and wit
 net export and the total consumption, would be missing for a day.
 
 To fill that gap, the server samples ods160 every 15 minutes, as a background task
-scheduled with Pekko (`services.CrossBorderSampler`, started by `services.TasksModule`).
+scheduled with Pekko (`services.NearRealTimeSampler`, started by `services.TasksModule`).
 It adds the flows to those sampled before in the cache
 (`v2/cross-border-sampled/<yyyy-MM-dd>.json`), a newer value replacing an older one. The
 cross-border flows of a day are then the validated ones, complemented by the samples where
@@ -119,15 +119,39 @@ or when the day is more than 7 days old. Only the validated flows are cached for
   its gaps until ods026 fills them.
 - The command line tool samples nothing, but uses the samples in the shared cache.
 
+## Sampling the near-real-time PV and wind data
+
+Elia also publishes PV and wind data in two datasets each: a near-real-time one with
+today and the days ahead (PV ods210, wind ods086), and a historical one (ods209, ods031).
+A few hours after midnight, Elia moves the day that ended from the first to the second,
+and for a while that day is in neither: wind leaves ods086 at midnight and reaches ods031
+at about 06:00, and PV leaves ods210 at about 05:15 and gets its values in ods209 some
+hours later. Without samples, the charts of that day show gaps for those hours.
+
+The same task therefore samples today's PV and wind data for the whole of Belgium, keeping
+it in `v2/pv-wind-sampled/<yyyy-MM-dd>.json`. A measurement Elia has now replaces the
+sampled one. For the 7 days before today, a quarter hour without a PV or wind measurement
+at Elia gets the sampled one. In the first hour after midnight, yesterday is sampled as
+well. Each run discards the samples of an earlier day once Elia's historical datasets have
+every measurement of it, or when the day is more than 7 days old. A day complemented with
+samples is not cached: the cache only holds Elia's historical data.
+
+- The samples are near-real-time measurements: Elia's historical values can differ
+  slightly (PV ods209 has upscaled measurements).
+- As with the cross-border flows, only days the server ran for are sampled, and the
+  command line tool uses the samples in the shared cache.
+
 | Setting | Default | |
 |---|---|---|
-| `eliaods.cross-border-sampling.enabled` | true | Sample the near-real-time cross-border flows |
-| `eliaods.cross-border-sampling.interval` | 15 minutes | Time between the end of a run and the start of the next |
-| `eliaods.cross-border-sampling.midnight-interval` | 5 minutes | The same, in the first hour after midnight |
-| `eliaods.cross-border-sampling.initial-delay` | 10 seconds | Time between the server's start and the first run |
+| `eliaods.sampling.cross-border` | true | Sample the near-real-time cross-border flows |
+| `eliaods.sampling.pv-wind` | true | Sample the near-real-time PV and wind data |
+| `eliaods.sampling.interval` | 15 minutes | Time between the end of a run and the start of the next |
+| `eliaods.sampling.midnight-interval` | 5 minutes | The same, in the first hour after midnight |
+| `eliaods.sampling.initial-delay` | 10 seconds | Time between the server's start and the first run |
 
-The task runs on `elia-dispatcher`, takes a few requests to Elia per run, and logs at
-`INFO` level when it starts and when it discards a day's samples (logger `services`).
+The task runs on `elia-dispatcher`, takes a few requests to Elia per run and source, and
+logs at `INFO` level when it starts and when it discards a day's samples (logger
+`services`).
 
 ## Production use
 

@@ -191,20 +191,20 @@ class CrossBorderSuite extends munit.FunSuite:
       assert(CrossBorder.usesSamples(day, today.minusDays(1)))
       assert(!CrossBorder.usesSamples(day, today))
       cache.writeSampledCrossBorder(day, Map(ts -> Map(Border.France -> 1.0))).get
-      assertEquals(CrossBorder.discardSamples(day, today, cache), Success(CrossBorder.Sampling.Discarded))
+      assertEquals(CrossBorder.discardSamples(day, today, cache), Success(Sampling.Discarded))
       assertEquals(cache.sampledCrossBorderDays, Vector())
    }
 
    test("yesterday is sampled in the first hour after midnight, Belgian time") {
-      assert(CrossBorder.isYesterdaySampled(DateTime.parse("2026-12-20T00:00:00+01:00")))
-      assert(CrossBorder.isYesterdaySampled(DateTime.parse("2026-12-20T00:59:00+01:00")))
-      assert(!CrossBorder.isYesterdaySampled(DateTime.parse("2026-12-20T01:00:00+01:00")))
-      assert(CrossBorder.isYesterdaySampled(DateTime.parse("2026-12-19T23:30:00Z"))) // 00:30 in Brussels
+      assert(Sampling.isYesterdaySampled(DateTime.parse("2026-12-20T00:00:00+01:00")))
+      assert(Sampling.isYesterdaySampled(DateTime.parse("2026-12-20T00:59:00+01:00")))
+      assert(!Sampling.isYesterdaySampled(DateTime.parse("2026-12-20T01:00:00+01:00")))
+      assert(Sampling.isYesterdaySampled(DateTime.parse("2026-12-19T23:30:00Z"))) // 00:30 in Brussels
    }
 
    test("samples follow each other at the interval, more often after midnight, and never skip past it") {
       val minute = 60000L
-      def delay(at: String) = CrossBorder.nextSampleDelayMillis(DateTime.parse(at), 15 * minute, 5 * minute)
+      def delay(at: String) = Sampling.nextSampleDelayMillis(DateTime.parse(at), 15 * minute, 5 * minute)
       assertEquals(delay("2026-12-19T14:00:00+01:00"), 15 * minute)
       assertEquals(delay("2026-12-19T23:50:00+01:00"), 15 * minute)
       assertEquals(delay("2026-12-19T23:58:00+01:00"), 7 * minute) // 00:05, not 00:13

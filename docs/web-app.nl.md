@@ -111,7 +111,7 @@ voorbij is, zouden zijn stromen over die grens, en daarmee de netto-export en he
 verbruik, dus een dag ontbreken.
 
 Om dat gat te vullen, samplet de server ods160 elke 15 minuten, als achtergrondtaak die
-met Pekko gepland wordt (`services.CrossBorderSampler`, gestart door
+met Pekko gepland wordt (`services.NearRealTimeSampler`, gestart door
 `services.TasksModule`). Hij voegt de stromen toe aan de eerder gesamplede in de cache
 (`v2/cross-border-sampled/<yyyy-MM-dd>.json`), waarbij een nieuwere waarde een oudere
 vervangt. De grensoverschrijdende stromen van een dag zijn dan de gevalideerde, aangevuld
@@ -128,16 +128,41 @@ stromen worden blijvend in de cache bewaard.
   draaide, houdt zijn gaten tot ods026 ze vult.
 - De command line tool samplet niets, maar gebruikt de samples in de gedeelde cache.
 
+## Bijna-realtime PV- en windgegevens samplen
+
+Elia publiceert ook PV- en windgegevens in telkens twee datasets: een bijna-realtime met
+vandaag en de komende dagen (PV ods210, wind ods086), en een historische (ods209, ods031).
+Enkele uren na middernacht verplaatst Elia de afgelopen dag van de eerste naar de tweede,
+en een tijdlang zit die dag in geen van beide: wind verdwijnt om middernacht uit ods086 en
+komt rond 06:00 in ods031, en PV verdwijnt rond 05:15 uit ods210 en krijgt enkele uren
+later zijn waarden in ods209. Zonder samples tonen de grafieken van die dag gaten voor die
+uren.
+
+Dezelfde taak samplet daarom de PV- en windgegevens van vandaag voor heel België, en
+bewaart ze in `v2/pv-wind-sampled/<yyyy-MM-dd>.json`. Een meting die Elia nu heeft,
+vervangt de gesamplede. Voor de 7 dagen vóór vandaag krijgt een kwartier zonder PV- of
+windmeting bij Elia de gesamplede. In het eerste uur na middernacht wordt ook gisteren
+gesampled. Elke run gooit de samples van een eerdere dag weg zodra de historische datasets
+van Elia elke meting ervan hebben, of wanneer de dag meer dan 7 dagen oud is. Een dag die
+met samples aangevuld is, komt niet in de cache: de cache bevat alleen de historische
+gegevens van Elia.
+
+- De samples zijn bijna-realtime metingen: de historische waarden van Elia kunnen licht
+  verschillen (PV ods209 heeft opgeschaalde metingen).
+- Net als bij de grensoverschrijdende stromen worden alleen dagen gesampled waarop de
+  server draaide, en gebruikt de command line tool de samples in de gedeelde cache.
+
 | Instelling | Standaard | |
 |---|---|---|
-| `eliaods.cross-border-sampling.enabled` | true | De bijna-realtime grensoverschrijdende stromen samplen |
-| `eliaods.cross-border-sampling.interval` | 15 minutes | Tijd tussen het einde van een run en het begin van de volgende |
-| `eliaods.cross-border-sampling.midnight-interval` | 5 minutes | Hetzelfde, in het eerste uur na middernacht |
-| `eliaods.cross-border-sampling.initial-delay` | 10 seconds | Tijd tussen de start van de server en de eerste run |
+| `eliaods.sampling.cross-border` | true | De bijna-realtime grensoverschrijdende stromen samplen |
+| `eliaods.sampling.pv-wind` | true | De bijna-realtime PV- en windgegevens samplen |
+| `eliaods.sampling.interval` | 15 minutes | Tijd tussen het einde van een run en het begin van de volgende |
+| `eliaods.sampling.midnight-interval` | 5 minutes | Hetzelfde, in het eerste uur na middernacht |
+| `eliaods.sampling.initial-delay` | 10 seconds | Tijd tussen de start van de server en de eerste run |
 
-De taak draait op `elia-dispatcher`, kost enkele requests naar Elia per run, en logt op
-niveau `INFO` wanneer ze start en wanneer ze de samples van een dag weggooit (logger
-`services`).
+De taak draait op `elia-dispatcher`, kost enkele requests naar Elia per run en bron, en
+logt op niveau `INFO` wanneer ze start en wanneer ze de samples van een dag weggooit
+(logger `services`).
 
 ## In productie
 

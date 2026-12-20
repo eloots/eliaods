@@ -297,6 +297,19 @@ the gap and leave no trace.
     gap in the morning.
 \end{itemize}
 
+\section{Sampling PV and wind (20 December)}
+
+\begin{itemize}
+  \item To close the morning gap, the web application's background task now samples the
+    near-real-time PV and wind data too, as it does the cross-border flows. The samples
+    fill in the measurements Elia does not have for the 7 days before today, and are
+    discarded once its historical datasets have every measurement of the day.
+  \item A day complemented with samples is never cached: near-real-time values differ
+    slightly from the historical ones, so the cache only holds Elia's historical data.
+  \item The task became one sampler for both sources, with one configuration section and
+    a switch per source.
+\end{itemize}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -313,7 +326,7 @@ the gap and leave no trace.
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 46 \\
+    Commits on \texttt{main} since 11 December & 47 \\
     Releases & 5 (v0.3.0 to v0.7.0) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\

@@ -143,53 +143,21 @@ object CrossBorder:
                else Success(())
          } yield data
 
-   /** What sampling the near-real-time flows did for a day */
-   enum Sampling:
-      /** The day's samples were updated: `quarterHours` in all */
-      case Sampled(quarterHours: Int)
-
-      /** ods160 had no flows for the day: the samples are unchanged */
-      case NothingNew
-
-      /** The day's samples were discarded: ods026 has every border, or the day is too old to be complemented */
-      case Discarded
-
-      /** The day's samples are kept: ods026 does not have every border yet */
-      case Kept
-
-   /** For this many hours after midnight, ods160 still has yesterday's flows (and the last quarter hours arrive): then
-     * yesterday is sampled too. Afterwards, it only has today's.
-     */
-   val YesterdayHours = 1
-
-   /** Samples ods160 for today, and in the first [[YesterdayHours]] of the day for yesterday too, adding its flows to
-     * those sampled before; discards the samples of earlier days that are no longer needed. Meant to run periodically,
-     * see [[nextSampleDelayMillis]].
+   /** Samples ods160 for today, and in the first [[Sampling.YesterdayHours]] of the day for yesterday too (ods160 keeps
+     * yesterday's flows for a while, and its last quarter hours arrive then), adding its flows to those sampled before;
+     * discards the samples of earlier days that are no longer needed. Meant to run periodically, see
+     * [[Sampling.nextSampleDelayMillis]].
      */
    def sample(
        now: DateTime = DateTime.now(EliaCache.BelgianTimeZone),
        cache: EliaCache = EliaCache.default): Vector[(LocalDate, Try[Sampling])] =
       val today = now.withZone(EliaCache.BelgianTimeZone).toLocalDate
-      val yesterday = Option.when(isYesterdaySampled(now))(today.minusDays(1))
+      val yesterday = Option.when(Sampling.isYesterdaySampled(now))(today.minusDays(1))
       val sampled =
          yesterday.map(day => day -> sampleDay(day, cache, retry = false)).toVector :+
             (today -> sampleDay(today, cache, retry = true))
       val earlier = cache.sampledCrossBorderDays.filter(day => day.isBefore(today) && !yesterday.contains(day))
       sampled ++ earlier.map(day => day -> discardSamples(day, today, cache))
-
-   /** Within [[YesterdayHours]] after midnight (Belgian time) */
-   def isYesterdaySampled(now: DateTime): Boolean =
-      now.withZone(EliaCache.BelgianTimeZone).getHourOfDay < YesterdayHours
-
-   /** The time until the next sample: `interval`, but `midnightInterval` within [[YesterdayHours]] after midnight, and
-     * at most until `midnightInterval` after the next midnight, so that the end of the day is sampled in time
-     */
-   def nextSampleDelayMillis(now: DateTime, intervalMillis: Long, midnightIntervalMillis: Long): Long =
-      val belgian = now.withZone(EliaCache.BelgianTimeZone)
-      if isYesterdaySampled(belgian) then midnightIntervalMillis
-      else
-         val nextMidnight = belgian.toLocalDate.plusDays(1).toDateTimeAtStartOfDay(EliaCache.BelgianTimeZone)
-         math.min(intervalMillis, nextMidnight.getMillis - belgian.getMillis + midnightIntervalMillis)
 
    /** Adds the flows ods160 has now for the day to those sampled before: a value Elia has now replaces the sampled one.
      * With `retry`, an empty answer is asked again, as Elia may be refreshing the dataset.

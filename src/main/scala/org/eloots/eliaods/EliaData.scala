@@ -137,7 +137,8 @@ object EliaData:
             .getOrElse(Success(results.map((day, result) => day -> result.get)))
       finally executor.shutdown()
 
-   /** The data for the day of `startDate`: from the cache if that day was retrieved before, otherwise from Elia.
+   /** The data for the day of `startDate`: from the cache if that day was retrieved before, otherwise from Elia,
+     * complemented with the PV and wind data sampled during the day ([[PVWindSamples]]) where Elia has no measurements.
      *
      * @param refreshCache
      *   ignore cached data: always retrieve the data from Elia (and update the cache)
@@ -149,7 +150,8 @@ object EliaData:
        region: String,
        addProductionData: Boolean,
        refreshCache: Boolean = false,
-       cache: EliaCache = EliaCache.default): Try[EliaAgregateData] =
+       cache: EliaCache = EliaCache.default,
+       today: LocalDate = LocalDate.now(EliaCache.BelgianTimeZone)): Try[EliaAgregateData] =
       val date = startDate.toLocalDate
       val cached = if refreshCache then None else cache.read(date, region, addProductionData)
       cached match
@@ -157,10 +159,32 @@ object EliaData:
          case None       =>
             val fetched = fetchFromElia(startDate, region, addProductionData)
             fetched.foreach { data =>
-               // Best effort: a failure to write the cache must not fail the request
-               if EliaCache.isComplete(date, data) then cache.write(date, region, data, addProductionData): Unit
+               // Best effort: a failure to write the cache must not fail the request. Only Elia's own data is cached.
+               if EliaCache.isComplete(date, data, today) then cache.write(date, region, data, addProductionData): Unit
             }
-            fetched
+            complementWithSamples(date, region, fetched, cache, today)
+
+   /** Elia's data of the day, complemented with the PV and wind samples of the day, if any. A day without PV data at
+     * Elia consists of the samples only. Once Elia has every measurement of the day, the samples are discarded.
+     */
+   def complementWithSamples(
+       date: LocalDate,
+       region: String,
+       fetched: Try[EliaAgregateData],
+       cache: EliaCache,
+       today: LocalDate): Try[EliaAgregateData] =
+      val samples =
+         if region == PVWindSamples.Region && PVWindSamples.usesSamples(date, today) then cache.readSampledPVWind(date)
+         else None
+      samples match
+         case None          => fetched
+         case Some(sampled) =>
+            fetched match
+               case Success(data) =>
+                  if PVWindSamples.hasAllMeasurements(date, data) then cache.deleteSampledPVWind(date): Unit
+                  Success(PVWindSamples.complement(data, sampled))
+               case Failure(_: InconsistentDataException) => Success(sampled)
+               case failure                               => failure
 
    /** The production data of the given day on its own, independent of PV and wind data (which start later): from the
      * cache if available, otherwise from Elia. Samples for which Elia has no production data are left out.

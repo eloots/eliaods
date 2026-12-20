@@ -112,9 +112,36 @@ final class EliaCache(directory: => Try[Path]):
       sampledCrossBorderFile(date).flatMap(path => Try(Files.deleteIfExists(path): Unit))
 
    /** The days with sampled near-real-time cross-border flows, in order */
-   def sampledCrossBorderDays: Vector[LocalDate] =
+   def sampledCrossBorderDays: Vector[LocalDate] = daysIn(SampledCrossBorderDirectory)
+
+   /** The file with the near-real-time PV and wind data (for the whole of Belgium) sampled during a day (see
+     * [[PVWindSamples.sample]]), kept until Elia's historical datasets have every measurement of the day
+     */
+   def sampledPVWindFile(date: LocalDate): Try[Path] =
+      root.map(_.resolve(SampledPVWindDirectory).resolve(s"$date.json"))
+
+   def readSampledPVWind(date: LocalDate): Option[EliaAgregateData] =
+      for {
+         path <- sampledPVWindFile(date).toOption
+         if Files.isRegularFile(path)
+         json <- Try(ujson.read(Files.readString(path))).toOption
+         data <- Try(decode(json)).toOption
+         if data.nonEmpty
+      } yield data
+
+   def writeSampledPVWind(date: LocalDate, data: EliaAgregateData): Try[Unit] =
+      sampledPVWindFile(date).flatMap(writeAtomically(_, date, encode(data, withProduction = false)))
+
+   def deleteSampledPVWind(date: LocalDate): Try[Unit] =
+      sampledPVWindFile(date).flatMap(path => Try(Files.deleteIfExists(path): Unit))
+
+   /** The days with sampled near-real-time PV and wind data, in order */
+   def sampledPVWindDays: Vector[LocalDate] = daysIn(SampledPVWindDirectory)
+
+   /** The days of the files in a directory of the cache, in order */
+   private def daysIn(directory: String): Vector[LocalDate] =
       root.toOption
-         .map(_.resolve(SampledCrossBorderDirectory))
+         .map(_.resolve(directory))
          .filter(Files.isDirectory(_))
          .flatMap { dir =>
             Try {
@@ -153,6 +180,7 @@ object EliaCache:
    val FormatVersion = "v2"
 
    private val SampledCrossBorderDirectory = "cross-border-sampled"
+   private val SampledPVWindDirectory = "pv-wind-sampled"
 
    val BelgianTimeZone: DateTimeZone = DateTimeZone.forID("Europe/Brussels")
 
