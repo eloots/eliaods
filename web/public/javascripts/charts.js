@@ -1287,6 +1287,56 @@
     if (!$("card-cross-border").hidden && charts["chart-cross-border"]) renderCrossBorder(theme());
   }
 
+  /** The tiles, in their fixed order: a source's tiles keep their place while it loads, or when it has no data for the
+   * period (a placeholder). Storage, exchange and prices start a second row; the exchange takes two columns.
+   */
+  const TILE_SLOTS = [
+    { key: "pv", label: "PV energy" },
+    { key: "wind", label: "Wind energy" },
+    { key: "pvWind", label: "PV + wind energy" },
+    { key: "production", label: "Total production" },
+    { key: "battery", label: "Battery storage (discharged)", rowStart: true },
+    { key: "crossBorder", label: "Cross-border", wide: true },
+    ...(PRICES_ENABLED ? [{ key: "price", label: "Day-ahead price (average)" }] : []),
+  ];
+  const TILE_LOADING = "loading…";
+  const TILE_NO_DATA = "no data for this period";
+
+  /** The tiles of a period being loaded: all placeholders */
+  function showTilesLoading() {
+    showTiles(Object.fromEntries(TILE_SLOTS.map((slot) => [slot.key, TILE_LOADING])));
+  }
+
+  /** Shows a tile in every slot: `tiles` has a tile, or the text of its placeholder, per slot key */
+  function showTiles(tiles) {
+    $("tiles").replaceChildren(
+      ...TILE_SLOTS.map((slot) => {
+        const tile = tiles[slot.key] ?? TILE_NO_DATA;
+        const el = document.createElement("div");
+        el.className = "tile";
+        el.classList.toggle("row-start", Boolean(slot.rowStart));
+        el.classList.toggle("wide", Boolean(slot.wide));
+        el.innerHTML = `<div class="label"></div><div class="value"></div><div class="detail"></div>`;
+        if (typeof tile === "string") {
+          el.classList.add("placeholder");
+          el.querySelector(".label").textContent = slot.label;
+          el.querySelector(".value").textContent = tile;
+          return el;
+        }
+        const { label = slot.label, value, unit = "GWh", format = nf1, detail, extra } = tile;
+        el.querySelector(".label").textContent = label;
+        el.querySelector(".value").textContent = format.format(value);
+        const unitEl = document.createElement("span");
+        unitEl.className = "unit";
+        unitEl.textContent = unit;
+        el.querySelector(".value").append(unitEl);
+        el.querySelector(".detail").textContent = detail;
+        if (extra) el.querySelector(".detail").before(extra);
+        return el;
+      })
+    );
+  }
+
   function renderTiles(ts) {
     const { pv, wind, production } = payload;
     const hours = ts.length > 1 ? (ts[1] - ts[0]) / 3_600_000 : 0.25;
@@ -1312,14 +1362,16 @@
     };
 
     const pvWind = add(pv.measured, wind.measured);
-    const tiles = hasPvWind()
-      ? [
-          energyTile("PV energy", pv.measured, pv.forecast),
-          energyTile("Wind energy", wind.measured, wind.forecast),
-          energyTile("PV + wind energy", pvWind, add(pv.forecast, wind.forecast)),
-        ]
-      : [];
-    if (!payload.productionLoading && hasProduction()) {
+    // Per slot: its tile, or the text of its placeholder (no tile: no data for the period)
+    const tiles = {};
+    if (hasPvWind()) {
+      tiles.pv = energyTile("PV energy", pv.measured, pv.forecast);
+      tiles.wind = energyTile("Wind energy", wind.measured, wind.forecast);
+      tiles.pvWind = energyTile("PV + wind energy", pvWind, add(pv.forecast, wind.forecast));
+    }
+    if (payload.productionLoading) {
+      tiles.production = tiles.battery = TILE_LOADING;
+    } else if (hasProduction()) {
       const total = ts.map((_, i) => sumFields(production, ALL_PRODUCTION_FIELDS, i));
       const totalGWh = energyGWh(total);
       // Gaps are quarter hours without data in the days with production data, up to the last one with data (later ones
@@ -1332,11 +1384,10 @@
         ? `PV + wind ${nf1.format((energyGWh(pvWind.map((v, i) => (both(i) ? v : null))) / energyGWh(total.map((v, i) => (both(i) ? v : null)))) * 100)} % · `
         : "";
       const shares = `${pvWindShare}nuclear ${nf1.format((energyGWh(production.nuclear) / totalGWh) * 100)} %`;
-      tiles.push({
-        label: "Total production",
+      tiles.production = {
         value: totalGWh,
         detail: gaps ? `${shares} · ${gaps} quarter hour${gaps > 1 ? "s" : ""} without data` : shares,
-      });
+      };
 
       // Elia only publishes what batteries feed into the grid (discharging), not what they take (charging).
       // In MWh up to 10 GWh (a day's battery output is often below 1 GWh), in GWh for longer periods.
@@ -1346,9 +1397,7 @@
       const batteryPeak = peak(battery);
       // Quarters of an hour: up to two decimals, e.g. 37.25 h
       const hoursDischarging = new Intl.NumberFormat(undefined, { maximumFractionDigits: 2 }).format(quartersDischarging * hours);
-      tiles.push({
-        label: "Battery storage (discharged)",
-        rowStart: true,
+      tiles.battery = {
         ...(batteryMWh < 10_000 ? { value: batteryMWh, unit: "MWh", format: nf0 } : { value: batteryMWh / 1000 }),
         detail: quartersDischarging
           ? [
@@ -1357,13 +1406,15 @@
               `${nf1.format((batteryMWh / 1000 / totalGWh) * 100)} % of production`,
             ].join(" · ")
           : "no discharging",
-      });
+      };
     }
 
     // The net cross-border exchange of Belgium: positive is export, negative import
     const cb = payload.crossBorder;
     const netKnown = cb.net.flatMap((v, i) => (v == null ? [] : [i]));
-    if (!cb.loading && netKnown.length) {
+    if (cb.loading) {
+      tiles.crossBorder = TILE_LOADING;
+    } else if (netKnown.length) {
       const netGWh = energyGWh(cb.net);
       const last = netKnown[netKnown.length - 1];
       // The largest net flow, in either direction
@@ -1401,51 +1452,32 @@
         value.textContent = gwh == null ? "–" : `${nfSigned1.format(gwh)} GWh`;
         perCountry.append(name, value);
       });
-      tiles.push({
-        label: "Cross-border",
+      tiles.crossBorder = {
         value: netGWh,
         format: nfSigned1,
         unit: `GWh net ${netGWh >= 0 ? "export" : "import"}`,
         extra: perCountry,
-        wide: true,
         detail: detail.join(" · "),
-      });
+      };
     }
 
     const intervals = priceIntervals();
-    if (intervals.length) {
+    if (prices?.loading) {
+      tiles.price = TILE_LOADING;
+    } else if (intervals.length) {
       // Average weighted by duration: an hourly price counts as much as four quarter-hourly prices
       const duration = intervals.reduce((acc, iv) => acc + (iv.end - iv.start), 0);
       const average = intervals.reduce((acc, iv) => acc + iv.price * (iv.end - iv.start), 0) / duration;
       const min = intervals.reduce((a, b) => (b.price < a.price ? b : a));
       const max = intervals.reduce((a, b) => (b.price > a.price ? b : a));
-      tiles.push({
-        label: "Day-ahead price (average)",
+      tiles.price = {
         value: average,
         unit: "€/MWh",
         detail: `min ${fmtPrice(min.price)} at ${fmtWhen(min.start)} · max ${fmtPrice(max.price)} at ${fmtWhen(max.start)}`,
-      });
+      };
     }
 
-    $("tiles").replaceChildren(
-      ...tiles.map(({ label, value, unit = "GWh", format = nf1, detail, extra, wide = false, rowStart = false }) => {
-        const el = document.createElement("div");
-        el.className = "tile";
-        // The tiles of storage, exchange and prices start a second row; a wide tile takes two columns
-        el.classList.toggle("row-start", rowStart);
-        el.classList.toggle("wide", wide);
-        el.innerHTML = `<div class="label"></div><div class="value"></div><div class="detail"></div>`;
-        el.querySelector(".label").textContent = label;
-        el.querySelector(".value").textContent = format.format(value);
-        const unitEl = document.createElement("span");
-        unitEl.className = "unit";
-        unitEl.textContent = unit;
-        el.querySelector(".value").append(unitEl);
-        el.querySelector(".detail").textContent = detail;
-        if (extra) el.querySelector(".detail").before(extra);
-        return el;
-      })
-    );
+    showTiles(tiles);
   }
 
   function renderTable(ts) {
@@ -1692,6 +1724,8 @@
     next.productionTotal = productionDays.length;
     next.crossBorder.loading = crossBorderDays.length > 0;
     next.crossBorder.total = crossBorderDays.length;
+    // Every tile keeps its place while the period loads
+    showTilesLoading();
 
     const submit = $("controls").querySelector("button[type=submit]");
     submit.disabled = true;

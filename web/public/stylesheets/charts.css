@@ -179,6 +179,13 @@ input[type="date"], .button {
 .tile .value { font-size: 26px; font-weight: 600; }
 .tile .unit { font-size: 14px; font-weight: 400; color: var(--text-secondary); margin-left: 4px; }
 .tile .detail { color: var(--text-secondary); font-size: 12px; }
+/* A tile whose source is loading or has no data for the period: it keeps its place, as high as the value line */
+.tile.placeholder .value {
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-secondary);
+  line-height: 31px;
+}
 /* Wide windows: four columns, with storage, exchange and prices on a second row (see renderTiles) */
 @media (min-width: 900px) {
   .tiles { grid-template-columns: repeat(4, 1fr); }

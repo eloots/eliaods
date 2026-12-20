@@ -300,13 +300,15 @@ stromen.
 Onder de titel staat de periodekeuze: de datums, ‹ en › om de periode met haar eigen
 lengte te verschuiven, -1M/+1M en -1Y/+1Y om ze een maand of een jaar te verschuiven, en
 -3d/+4d voor de dagen rond vandaag. De statusregel noemt de periode en wat ontbreekt,
-zoals dagen die niet opgehaald konden worden. De tegels vatten de periode samen voor de
-bronnen met gegevens: op de eerste rij de energie per bron met haar piek en voorspelling,
-en de totale productie; op de tweede de batterijopslag, de grensoverschrijdende
-uitwisseling en de gemiddelde day-aheadprijs. De tegel "Cross-border" geeft de
-netto-uitwisseling van België, de som van de stromen met alle buurlanden (positief is een
-netto-export, negatief een netto-import), en de uitwisseling met elk buurland. Kwartieren
-waarin een grens nog niet gepubliceerd is, tellen niet mee, en de tegel vermeldt dat.
+zoals dagen die niet opgehaald konden worden. De tegels vatten de periode samen: op de
+eerste rij de energie per bron met haar piek en voorspelling, en de totale productie; op
+de tweede de batterijopslag, de grensoverschrijdende uitwisseling en de gemiddelde
+day-aheadprijs. Elke tegel houdt zijn plaats: terwijl zijn bron laadt, toont hij
+"loading…", en als zijn bron geen gegevens voor de periode heeft, "no data for this
+period". De tegel "Cross-border" geeft de netto-uitwisseling van België, de som van de
+stromen met alle buurlanden (positief is een netto-export, negatief een netto-import), en
+de uitwisseling met elk buurland. Kwartieren waarin een grens nog niet gepubliceerd is,
+tellen niet mee, en de tegel vermeldt dat.
 
 ### Beschikbaarheid van de gegevens
 
