@@ -241,3 +241,4 @@ th:first-child, td:first-child { text-align: left; }
 
 .footer { margin-top: 20px; color: var(--text-secondary); font-size: 12px; }
 .footer a { color: inherit; }
+.footer .version { display: block; margin-top: 4px; }
