@@ -103,7 +103,7 @@ Other options:
   -ak, --api-key key              ENTSO-E API key for -pr and -pp, default the environment variable ENTSOE_API_KEY (preferred)
   -rc, --refresh-cache            Ignore cached data: retrieve it again and update the cache
   -par, --parallelism days        Number of days of Elia data retrieved in parallel, default 4 (prices are retrieved in one request)
-  -pp, --prepopulate              Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (cross-border flows up to 8 days ago), from 20150101. -sd and -ed limit the period
+  -pp, --prepopulate              Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (cross-border flows up to 8 days ago), from 20150101. -sd and -ed limit the period; -pr and/or -cb fill only prices and/or cross-border flows, otherwise every source is filled
   -pi, --pacing-interval seconds  With -pp: pause after each chunk of 31 days for which data was retrieved, default 1 second
   -v, --version                   Print the version and exit
 ```
@@ -433,16 +433,18 @@ the cache with all the data there is:
 ```
 eliaods -pp
 eliaods -pp -pi 5
+eliaods -pp -cb
 ```
 
-It retrieves every day that is not cached yet, from 2 days ago back to the first day
-of each source: Elia's PV and wind data from 1 October 2020, its production data from 1
+It retrieves every day that is not cached yet, from 2 days ago back to the first day of
+each source: Elia's PV and wind data from 1 October 2020, its production data from 1
 January 2020, its cross-border flows from 1 January 2015 (up to 8 days ago) and, with an
 ENTSO-E API key, day-ahead prices from 5 January 2015. Later days are not cached anyway
-(see above). The days are retrieved newest first,
-in chunks of 31 days, with a pause after each chunk for which data was retrieved: 1 second
-by default, or the number of seconds given with `-pi`. Within a chunk, `-par` days of Elia
-data are retrieved in parallel, and the prices in one request.
+(see above). `-pr` and `-cb` limit it to the prices and the cross-border flows: `-pp -cb`
+fills only the cross-border flows, `-pp -pr -cb` both. The days are retrieved newest
+first, in chunks of 31 days, with a pause after each chunk for which data was retrieved: 1
+second by default, or the number of seconds given with `-pi`. Within a chunk, `-par` days
+of Elia data are retrieved in parallel, and the prices in one request.
 
 `-pp` prints its progress on stdout, one line per chunk, e.g.:
 
@@ -454,7 +456,7 @@ Days that could not be retrieved, or whose data is not complete, are listed at t
 stderr, and the exit status is then not 0. Days already cached are not retrieved again: an
 interrupted run continues where it stopped when `-pp` is started again, and running it
 again retries the days that failed. `-sd` and `-ed` limit the period, e.g. to the last
-year. `-pp` cannot be combined with `-pr`, `-cb`, `-ap`, `-nh` or `-rc`.
+year. `-pp` cannot be combined with `-ap`, `-nh` or `-rc`.
 
 An empty cache takes about 40,000 requests to Elia, most of them for production data (12
 per day), and some 140 to ENTSO-E, each of which takes 10 to 20 seconds: about two hours

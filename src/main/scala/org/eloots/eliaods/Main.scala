@@ -127,7 +127,7 @@ final case class Options(
     parallelism: Int = EliaData.DefaultParallelism,
     @Name("-pp")
     @HelpMessage(
-      "Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (cross-border flows up to 8 days ago), from 20150101. -sd and -ed limit the period")
+      "Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (cross-border flows up to 8 days ago), from 20150101. -sd and -ed limit the period; -pr and/or -cb fill only prices and/or cross-border flows, otherwise every source is filled")
     prepopulate: Boolean = false,
     @Name("-pi")
     @ValueDescription("seconds")
@@ -170,37 +170,46 @@ object Main extends Command[Options]:
       options.apiKey.map(_.trim).filter(_.nonEmpty).orElse(DayAheadPrices.apiKeyFromEnvironment)
 
    private def runPrepopulate(options: Options, today: LocalDate): Nothing =
-      val conflicting = Vector(
-        "-pr" -> options.prices,
-        "-cb" -> options.crossBorder,
-        "-ap" -> options.addProductionData,
-        "-nh" -> options.noHeader,
-        "-rc" -> options.refreshCache).collect { case (option, true) => option }
+      val conflicting =
+         Vector("-ap" -> options.addProductionData, "-nh" -> options.noHeader, "-rc" -> options.refreshCache).collect {
+            case (option, true) => option
+         }
       if conflicting.nonEmpty then fail(s"-pp cannot be combined with ${conflicting.mkString(", ")}.")
       val pacing = options.pacingInterval.getOrElse(Prepopulate.DefaultPacingSeconds)
       if pacing < 0 then fail("-pi: the pause cannot be negative.")
       if options.parallelism < 1 then fail("-par: at least 1 day at a time.")
 
       val key = apiKey(options)
+      // -pr and -cb select the sources; without them, every source is filled (prices only with an API key)
+      val selected = options.prices || options.crossBorder
+      if options.prices && key.isEmpty then
+         fail(s"-pp -pr fills the prices: it needs an ENTSO-E API key (${DayAheadPrices.ApiKeyVariable} or -ak).")
+      if !selected && key.isEmpty then
+         System.err.println(s"No ENTSO-E API key (${DayAheadPrices.ApiKeyVariable} or -ak): prices are left out.")
+      val sources =
+         if selected then
+            key.filter(_ => options.prices).map(Prepopulate.pricesSource(_)).toVector ++
+            Option.when(options.crossBorder)(Prepopulate.crossBorderSource(options.parallelism, today))
+         else
+            Vector(
+              Prepopulate.eliaSource(options.region, options.parallelism),
+              Prepopulate.productionSource(options.region, options.parallelism)) ++
+            key.map(Prepopulate.pricesSource(_)) :+
+            Prepopulate.crossBorderSource(options.parallelism, today)
+
       val lastDay = Prepopulate.lastDay(today)
-      val firstDay = CrossBorder.FirstDay
+      // The period runs from the first day of the sources to the last day they are cached up to
+      val firstDay = sources.map(_.firstDay).minBy(_.toDate)
+      val sourcesLastDay = sources.map(_.lastDay.getOrElse(lastDay)).maxBy(_.toDate)
       val startDate = options.startDate.fold(firstDay)(_.toLocalDate)
-      val endDate = options.endDate.fold(lastDay)(_.toLocalDate)
+      val endDate = options.endDate.fold(sourcesLastDay)(_.toLocalDate)
       if startDate.isBefore(firstDay) then
          fail(s"-pp starts on $firstDay at the earliest, the period starts on $startDate.")
       if endDate.isAfter(lastDay) then
          fail(
            s"-pp ends 2 days ago ($lastDay) at the latest, as later days are not cached; the period ends on $endDate.")
       if endDate.isBefore(startDate) then fail(s"The end date ($endDate) is before the start date ($startDate).")
-      if key.isEmpty then
-         System.err.println(s"No ENTSO-E API key (${DayAheadPrices.ApiKeyVariable} or -ak): prices are left out.")
 
-      val sources =
-         Vector(
-           Prepopulate.eliaSource(options.region, options.parallelism),
-           Prepopulate.productionSource(options.region, options.parallelism)) ++
-            key.map(Prepopulate.pricesSource(_)) :+
-            Prepopulate.crossBorderSource(options.parallelism, today)
       // Progress on stdout, problems on stderr
       println(s"Filling the cache from $endDate back to $startDate, with a pause of $pacing s per chunk.")
       val problems = Prepopulate.run(

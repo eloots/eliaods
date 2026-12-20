@@ -275,6 +275,15 @@ has every border for every quarter hour, or when the day is more than 7 days old
 core cache files, written after 7 days, only ever hold validated flows: the samples bridge
 the gap and leave no trace.
 
+\section{Choosing what \opt{-pp} fills (20 December)}
+
+\begin{itemize}
+  \item \opt{-pp} refused \opt{-cb} and \opt{-pr}, although it fills the cross-border
+    flows and the prices too, which was confusing. The two options now select what it
+    fills: \opt{-pp -cb} only the cross-border flows, \opt{-pp -pr} only the prices,
+    \opt{-pp -pr -cb} both. Without them, \opt{-pp} still fills every source.
+\end{itemize}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -291,7 +300,7 @@ the gap and leave no trace.
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 43 \\
+    Commits on \texttt{main} since 11 December & 44 \\
     Releases & 4 (v0.3.0 to v0.6.0) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\

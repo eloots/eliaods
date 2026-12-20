@@ -103,7 +103,7 @@ Other options:
   -ak, --api-key key              ENTSO-E API key for -pr and -pp, default the environment variable ENTSOE_API_KEY (preferred)
   -rc, --refresh-cache            Ignore cached data: retrieve it again and update the cache
   -par, --parallelism days        Number of days of Elia data retrieved in parallel, default 4 (prices are retrieved in one request)
-  -pp, --prepopulate              Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (cross-border flows up to 8 days ago), from 20150101. -sd and -ed limit the period
+  -pp, --prepopulate              Fill the cache: retrieve every day not cached yet, newest first, up to 2 days ago (cross-border flows up to 8 days ago), from 20150101. -sd and -ed limit the period; -pr and/or -cb fill only prices and/or cross-border flows, otherwise every source is filled
   -pi, --pacing-interval seconds  With -pp: pause after each chunk of 31 days for which data was retrieved, default 1 second
   -v, --version                   Print the version and exit
 ```
@@ -449,17 +449,20 @@ op Elia of ENTSO-E hoeft te wachten. De command line tool doet dat met `-pp`
 ```
 eliaods -pp
 eliaods -pp -pi 5
+eliaods -pp -cb
 ```
 
 Het haalt elke dag op die nog niet in de cache zit, van 2 dagen geleden terug tot de
 eerste dag van elke bron: de PV- en windgegevens van Elia vanaf 1 oktober 2020, zijn
 productiegegevens vanaf 1 januari 2020, zijn grensoverschrijdende stromen vanaf 1 januari
 2015 (tot 8 dagen geleden) en, met een ENTSO-E API-sleutel, de day-aheadprijzen vanaf 5
-januari 2015. Latere dagen komen toch niet in de cache (zie hierboven). De dagen worden
-van nieuw naar oud opgehaald, in blokken van 31 dagen, met een pauze na elk blok waarvoor
-gegevens opgehaald werden: standaard 1 seconde, of het aantal seconden dat je met `-pi`
-opgeeft. Binnen een blok worden telkens `-par` dagen van Elia tegelijk opgehaald, en de
-prijzen in één request.
+januari 2015. Latere dagen komen toch niet in de cache (zie hierboven). `-pr` en `-cb`
+beperken het tot de prijzen en de grensoverschrijdende stromen: `-pp -cb` vult alleen de
+grensoverschrijdende stromen, `-pp -pr -cb` beide. De dagen worden van nieuw naar oud
+opgehaald, in blokken van 31 dagen, met een pauze na elk blok waarvoor gegevens opgehaald
+werden: standaard 1 seconde, of het aantal seconden dat je met `-pi` opgeeft. Binnen een
+blok worden telkens `-par` dagen van Elia tegelijk opgehaald, en de prijzen in één
+request.
 
 `-pp` toont zijn voortgang op stdout, één regel per blok, bv.:
 
@@ -472,7 +475,7 @@ op het einde opgesomd, op stderr, en de exitstatus is dan niet 0. Dagen die al i
 zitten, worden niet opnieuw opgehaald: een onderbroken run gaat verder waar hij stopte als
 je `-pp` opnieuw start, en een nieuwe run probeert de mislukte dagen opnieuw. `-sd` en
 `-ed` beperken de periode, bv. tot het laatste jaar. `-pp` kan niet gecombineerd worden
-met `-pr`, `-cb`, `-ap`, `-nh` of `-rc`.
+met `-ap`, `-nh` of `-rc`.
 
 Een lege cache vullen kost ongeveer 40.000 requests naar Elia, de meeste voor
 productiegegevens (12 per dag), en een 140-tal naar ENTSO-E, die elk 10 tot 20 seconden
