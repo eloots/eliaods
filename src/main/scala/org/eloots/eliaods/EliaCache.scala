@@ -15,6 +15,7 @@ package org.eloots.eliaods
 
 import java.nio.file.{Files, Path, Paths, StandardCopyOption}
 
+import scala.jdk.CollectionConverters.*
 import scala.util.Try
 
 import dev.dirs.ProjectDirectories
@@ -89,18 +90,51 @@ final class EliaCache(directory: => Try[Path]):
    def crossBorderFile(date: LocalDate): Try[Path] =
       root.map(_.resolve("cross-border").resolve(s"$date.json"))
 
-   def readCrossBorder(date: LocalDate): Option[CrossBorder.Data] =
-      for {
-         path <- crossBorderFile(date).toOption
-         if Files.isRegularFile(path)
-         json <- Try(ujson.read(Files.readString(path))).toOption
-         data <- Try(decodeCrossBorder(json)).toOption
-         if data.nonEmpty
-      } yield data
+   def readCrossBorder(date: LocalDate): Option[CrossBorder.Data] = crossBorderFile(date).toOption.flatMap(readFlows)
 
    /** Stores the cross-border flows of a complete day (see [[EliaCache.isCrossBorderComplete]]) */
    def writeCrossBorder(date: LocalDate, data: CrossBorder.Data): Try[Unit] =
       crossBorderFile(date).flatMap(writeAtomically(_, date, encodeCrossBorder(data)))
+
+   /** The file with the near-real-time cross-border flows sampled during a day (see [[CrossBorder.sample]]), kept until
+     * Elia's validated flows of the day are complete
+     */
+   def sampledCrossBorderFile(date: LocalDate): Try[Path] =
+      root.map(_.resolve(SampledCrossBorderDirectory).resolve(s"$date.json"))
+
+   def readSampledCrossBorder(date: LocalDate): Option[CrossBorder.Data] =
+      sampledCrossBorderFile(date).toOption.flatMap(readFlows)
+
+   def writeSampledCrossBorder(date: LocalDate, data: CrossBorder.Data): Try[Unit] =
+      sampledCrossBorderFile(date).flatMap(writeAtomically(_, date, encodeCrossBorder(data)))
+
+   def deleteSampledCrossBorder(date: LocalDate): Try[Unit] =
+      sampledCrossBorderFile(date).flatMap(path => Try(Files.deleteIfExists(path): Unit))
+
+   /** The days with sampled near-real-time cross-border flows, in order */
+   def sampledCrossBorderDays: Vector[LocalDate] =
+      root.toOption
+         .map(_.resolve(SampledCrossBorderDirectory))
+         .filter(Files.isDirectory(_))
+         .flatMap { dir =>
+            Try {
+               val stream = Files.list(dir)
+               try
+                  stream.iterator.asScala.toVector.flatMap(p =>
+                     Try(LocalDate.parse(p.getFileName.toString.stripSuffix(".json"))).toOption)
+               finally stream.close()
+            }.toOption
+         }
+         .getOrElse(Vector.empty)
+         .sortBy(_.toDate)
+
+   private def readFlows(path: Path): Option[CrossBorder.Data] =
+      for {
+         _ <- Option.when(Files.isRegularFile(path))(())
+         json <- Try(ujson.read(Files.readString(path))).toOption
+         data <- Try(decodeCrossBorder(json)).toOption
+         if data.nonEmpty
+      } yield data
 
    /** The file is replaced atomically, so concurrent readers never see a partial file */
    private def writeAtomically(path: Path, date: LocalDate, json: ujson.Value): Try[Unit] =
@@ -117,6 +151,8 @@ object EliaCache:
 
    /** Bumped when the file format changes, so that files in an older format are ignored */
    val FormatVersion = "v2"
+
+   private val SampledCrossBorderDirectory = "cross-border-sampled"
 
    val BelgianTimeZone: DateTimeZone = DateTimeZone.forID("Europe/Brussels")
 

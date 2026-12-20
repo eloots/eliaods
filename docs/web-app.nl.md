@@ -22,7 +22,7 @@ omgevingsvariabele `ENTSOE_API_KEY` om day-aheadprijzen te tonen (zie
 De pagina haalt een periode dag per dag op, zodat dagen in de cache hergebruikt worden
 (zie [Cache](../README.nl.md#cache) in de README): eerst de gegevens van PV en wind, dan
 de productiegegevens, die 12 requests naar Elia per dag kosten, en de grensoverschrijdende
-stromen, één of twee requests per dag. Productiegegevens en grensoverschrijdende stromen
+stromen, één request per dag. Productiegegevens en grensoverschrijdende stromen
 worden tegelijk opgehaald en delen samen `eliaods.parallelism` requests. Een dag die niet
 opgehaald kan worden, wordt met een waarschuwing overgeslagen en als gat getoond. Een
 request die de browser annuleert voordat er een antwoord komt (alleen gezien in headless
@@ -100,6 +100,44 @@ Vóór de eerste dag waarop een periode kan beginnen (zie [Gegevens van Elia
 ophalen](#gegevens-van-elia-ophalen)) antwoorden ze met 400. Daarna, maar vóór de eerste
 dag van hun bron, antwoorden `/api/day`, `/api/production` en `/api/cross-border` met 404,
 en geeft `/api/prices` voor elke dag zonder prijzen de reden.
+
+## Bijna-realtime grensoverschrijdende stromen samplen
+
+Elia publiceert de grensoverschrijdende stromen in twee datasets: ods160 bevat de stromen
+van vandaag in bijna realtime, ods026 de gevalideerde stromen tot gisteren. Maar ods160
+houdt alleen die van vandaag bij, en de gevalideerde stromen van een grens kunnen
+achterlopen: die over de Duitse grens komen een dag later dan de andere. Zodra een dag
+voorbij is, zouden zijn stromen over die grens, en daarmee de netto-export en het totale
+verbruik, dus een dag ontbreken.
+
+Om dat gat te vullen, samplet de server ods160 elke 15 minuten, als achtergrondtaak die
+met Pekko gepland wordt (`services.CrossBorderSampler`, gestart door
+`services.TasksModule`). Hij voegt de stromen toe aan de eerder gesamplede in de cache
+(`v2/cross-border-sampled/<yyyy-MM-dd>.json`), waarbij een nieuwere waarde een oudere
+vervangt. De grensoverschrijdende stromen van een dag zijn dan de gevalideerde, aangevuld
+met de samples waar ods026 nog geen waarde heeft. Na middernacht houdt ods160 de stromen
+van gisteren nog 25 tot 50 minuten bij, en dan komen ook de laatste kwartieren van de dag
+binnen: in het eerste uur van de dag samplet de server elke 5 minuten, gisteren zowel als
+vandaag. Elke run stemt ook af: hij gooit de samples van een eerdere dag weg zodra ods026
+elke grens ervan heeft, of wanneer de dag meer dan 7 dagen oud is. Alleen de gevalideerde
+stromen worden blijvend in de cache bewaard.
+
+- De samples zijn niet gevalideerd: ze tonen de stromen zoals Elia ze in bijna realtime
+  gemeten heeft, tot de gevalideerde ze vervangen.
+- Dagen worden alleen gesampled terwijl de server draait: een dag waarop de server niet
+  draaide, houdt zijn gaten tot ods026 ze vult.
+- De command line tool samplet niets, maar gebruikt de samples in de gedeelde cache.
+
+| Instelling | Standaard | |
+|---|---|---|
+| `eliaods.cross-border-sampling.enabled` | true | De bijna-realtime grensoverschrijdende stromen samplen |
+| `eliaods.cross-border-sampling.interval` | 15 minutes | Tijd tussen het einde van een run en het begin van de volgende |
+| `eliaods.cross-border-sampling.midnight-interval` | 5 minutes | Hetzelfde, in het eerste uur na middernacht |
+| `eliaods.cross-border-sampling.initial-delay` | 10 seconds | Tijd tussen de start van de server en de eerste run |
+
+De taak draait op `elia-dispatcher`, kost enkele requests naar Elia per run, en logt op
+niveau `INFO` wanneer ze start en wanneer ze de samples van een dag weggooit (logger
+`services`).
 
 ## In productie
 

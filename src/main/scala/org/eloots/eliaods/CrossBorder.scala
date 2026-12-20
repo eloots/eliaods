@@ -22,7 +22,9 @@ import sttp.client4.quick.*
   * MW: positive is export from Belgium, negative is import into Belgium.
   *
   * Elia publishes them in two datasets: ods026 has the validated flows up to yesterday, ods160 the near-real-time flows
-  * of today, which Elia replaces by validated metering data after a few days.
+  * of today only. The validated flows of a border can lag a day or more (e.g. Germany), so the near-real-time flows of
+  * a day are lost once it ends, unless they were sampled during the day ([[sample]]): the samples fill in what ods026
+  * does not have yet, and are discarded once it has every border ([[discardSamples]]).
   */
 object CrossBorder:
 
@@ -93,7 +95,7 @@ object CrossBorder:
          case Some(data) => Success(data)
          case None       =>
             val now = today
-            val fetched = fromElia(date, now)
+            val fetched = fromElia(date, now, cache)
             fetched.foreach { data =>
                // Best effort: a failure to write the cache must not fail the request
                if EliaCache.isCrossBorderComplete(date, data, now) then cache.writeCrossBorder(date, data): Unit
@@ -114,52 +116,146 @@ object CrossBorder:
          results <- EliaData.fetchDays(period, parallelism)(day => fetch(day, refreshCache, cache))
       } yield results.flatMap((_, data) => data).toMap
 
-   /** The flows of the day from Elia. Days before today come from ods026; today and yesterday also from ods160, which
-     * fills in what ods026 does not have yet (e.g. just after midnight). Fails when Elia has no flows for the day.
+   /** The flows of the day from Elia: from ods026 for days before today, from ods160 for today, complemented by the
+     * near-real-time flows sampled during the day ([[sample]]) for the last [[EliaCache.MeasurementSettleDays]] days.
+     * Discards those samples once ods026 has every border of the day. Fails when Elia has no flows for the day.
      */
-   def fromElia(date: LocalDate, today: LocalDate): Try[Data] =
+   def fromElia(date: LocalDate, today: LocalDate, cache: EliaCache = EliaCache.default): Try[Data] =
       if date.isAfter(today) then
          Failure(IllegalArgumentException(s"No cross-border flows for $date: it is after today"))
       else
          val validated = if date.isBefore(today) then Some(query(Dataset.ODS026, date)) else None
-         // Elia refreshes its near-real-time dataset by emptying and refilling it: an empty day is most likely refilled
-         val nearRealTime =
-            if date.isBefore(today.minusDays(1)) then None
-            else
-               Some(
-                 EliaData.retryUntil[Try[Map[DateTime, Map[Border, Double]]]](
-                   r => r.fold(_ => true, _.nonEmpty) || date.isBefore(today),
-                   EliaData.RefreshRetries,
-                   EliaData.RefreshPauseMillis)(query(Dataset.ODS160, date)))
+         val nearRealTime = if date == today then Some(queryNearRealTime(date)) else None
+         val sampled = if usesSamples(date, today) then cache.readSampledCrossBorder(date) else None
+         validated.foreach(
+           _.foreach(rows => if isValidatedComplete(date, rows) then cache.deleteSampledCrossBorder(date)))
          for {
             primary <- validated.getOrElse(Success(Map.empty))
-            // The near-real-time flows only complement the validated ones: a failure to retrieve them only matters today
-            secondary <- nearRealTime match
-               case Some(Failure(e)) if validated.isEmpty => Failure(e)
-               case Some(Success(rows))                   => Success(rows)
-               case _                                     => Success(Map.empty)
-            data = combine(date, primary, secondary)
+            // The near-real-time flows only complement the validated ones: a failure to retrieve them only matters
+            // when there is nothing else
+            live <- nearRealTime match
+               case Some(Failure(e)) if sampled.isEmpty => Failure(e)
+               case Some(Success(rows))                 => Success(rows)
+               case _                                   => Success(Map.empty)
+            data = combine(date, primary, live, sampled.getOrElse(Map.empty))
             _ <-
                if data.isEmpty then Failure(NoFlowsException(date))
                else Success(())
          } yield data
 
-   /** The quarter hours of both, each with a value for every border that existed on the day: the primary one's, else
-     * the secondary one's, else NaN
+   /** What sampling the near-real-time flows did for a day */
+   enum Sampling:
+      /** The day's samples were updated: `quarterHours` in all */
+      case Sampled(quarterHours: Int)
+
+      /** ods160 had no flows for the day: the samples are unchanged */
+      case NothingNew
+
+      /** The day's samples were discarded: ods026 has every border, or the day is too old to be complemented */
+      case Discarded
+
+      /** The day's samples are kept: ods026 does not have every border yet */
+      case Kept
+
+   /** For this many hours after midnight, ods160 still has yesterday's flows (and the last quarter hours arrive): then
+     * yesterday is sampled too. Afterwards, it only has today's.
      */
-   def combine(
-       date: LocalDate,
-       primary: Map[DateTime, Map[Border, Double]],
-       secondary: Map[DateTime, Map[Border, Double]]): Data =
+   val YesterdayHours = 1
+
+   /** Samples ods160 for today, and in the first [[YesterdayHours]] of the day for yesterday too, adding its flows to
+     * those sampled before; discards the samples of earlier days that are no longer needed. Meant to run periodically,
+     * see [[nextSampleDelayMillis]].
+     */
+   def sample(
+       now: DateTime = DateTime.now(EliaCache.BelgianTimeZone),
+       cache: EliaCache = EliaCache.default): Vector[(LocalDate, Try[Sampling])] =
+      val today = now.withZone(EliaCache.BelgianTimeZone).toLocalDate
+      val yesterday = Option.when(isYesterdaySampled(now))(today.minusDays(1))
+      val sampled =
+         yesterday.map(day => day -> sampleDay(day, cache, retry = false)).toVector :+
+            (today -> sampleDay(today, cache, retry = true))
+      val earlier = cache.sampledCrossBorderDays.filter(day => day.isBefore(today) && !yesterday.contains(day))
+      sampled ++ earlier.map(day => day -> discardSamples(day, today, cache))
+
+   /** Within [[YesterdayHours]] after midnight (Belgian time) */
+   def isYesterdaySampled(now: DateTime): Boolean =
+      now.withZone(EliaCache.BelgianTimeZone).getHourOfDay < YesterdayHours
+
+   /** The time until the next sample: `interval`, but `midnightInterval` within [[YesterdayHours]] after midnight, and
+     * at most until `midnightInterval` after the next midnight, so that the end of the day is sampled in time
+     */
+   def nextSampleDelayMillis(now: DateTime, intervalMillis: Long, midnightIntervalMillis: Long): Long =
+      val belgian = now.withZone(EliaCache.BelgianTimeZone)
+      if isYesterdaySampled(belgian) then midnightIntervalMillis
+      else
+         val nextMidnight = belgian.toLocalDate.plusDays(1).toDateTimeAtStartOfDay(EliaCache.BelgianTimeZone)
+         math.min(intervalMillis, nextMidnight.getMillis - belgian.getMillis + midnightIntervalMillis)
+
+   /** Adds the flows ods160 has now for the day to those sampled before: a value Elia has now replaces the sampled one.
+     * With `retry`, an empty answer is asked again, as Elia may be refreshing the dataset.
+     */
+   def sampleDay(date: LocalDate, cache: EliaCache, retry: Boolean): Try[Sampling] =
+      val rows = if retry then queryNearRealTime(date) else query(Dataset.ODS160, date)
+      rows.flatMap { rows =>
+         if rows.isEmpty then Success(Sampling.NothingNew)
+         else
+            val sampled = merge(rows, cache.readSampledCrossBorder(date).getOrElse(Map.empty))
+            cache.writeSampledCrossBorder(date, sampled).map(_ => Sampling.Sampled(sampled.size))
+      }
+
+   /** Discards the samples of a day before today once ods026 has every border for it, or when it is older than
+     * [[EliaCache.MeasurementSettleDays]]: then only validated flows are used (and cached)
+     */
+   def discardSamples(date: LocalDate, today: LocalDate, cache: EliaCache): Try[Sampling] =
+      val complete =
+         if usesSamples(date, today) then query(Dataset.ODS026, date).map(isValidatedComplete(date, _))
+         else Success(true)
+      complete.flatMap { done =>
+         if done then cache.deleteSampledCrossBorder(date).map(_ => Sampling.Discarded) else Success(Sampling.Kept)
+      }
+
+   /** Sampled near-real-time flows complement the validated ones of the day until its flows are cached for good */
+   def usesSamples(date: LocalDate, today: LocalDate): Boolean =
+      !date.isBefore(today.minusDays(EliaCache.MeasurementSettleDays))
+
+   /** ods026 has a value for every quarter hour of the day and every border that existed on it */
+   def isValidatedComplete(date: LocalDate, rows: Map[DateTime, Map[Border, Double]]): Boolean =
       val borders = Border.values.toVector.filter(_.existsOn(date))
-      (primary.keySet ++ secondary.keySet).map { ts =>
-         val p = primary.getOrElse(ts, Map.empty)
-         val s = secondary.getOrElse(ts, Map.empty)
-         ts -> borders.map { b =>
-            val value = p.get(b).filterNot(_.isNaN).orElse(s.get(b).filterNot(_.isNaN)).getOrElse(Double.NaN)
-            b -> value
-         }.toMap
+      rows.size == EliaCache.expectedSamples(date) &&
+      rows.values.forall(flows => borders.forall(b => flows.get(b).exists(!_.isNaN)))
+
+   /** Elia refreshes its near-real-time dataset by emptying and refilling it: an empty day is most likely refilled */
+   private def queryNearRealTime(date: LocalDate): Try[Map[DateTime, Map[Border, Double]]] =
+      EliaData.retryUntil[Try[Map[DateTime, Map[Border, Double]]]](
+        _.fold(_ => true, _.nonEmpty),
+        EliaData.RefreshRetries,
+        EliaData.RefreshPauseMillis)(query(Dataset.ODS160, date))
+
+   /** The quarter hours of both, with the values of the first where it has one (not NaN), else those of the second */
+   def merge(
+       first: Map[DateTime, Map[Border, Double]],
+       second: Map[DateTime, Map[Border, Double]]): Map[DateTime, Map[Border, Double]] =
+      (first.keySet ++ second.keySet).map { ts =>
+         val f = first.getOrElse(ts, Map.empty)
+         val s = second.getOrElse(ts, Map.empty)
+         ts -> (s ++ f.filterNot((b, v) => v.isNaN && s.get(b).exists(!_.isNaN)))
       }.toMap
+
+   /** The quarter hours of all sources, each with a value for every border that existed on the day: that of the first
+     * source with a value (not NaN), else NaN
+     */
+   def combine(date: LocalDate, sources: Map[DateTime, Map[Border, Double]]*): Data =
+      val borders = Border.values.toVector.filter(_.existsOn(date))
+      sources
+         .flatMap(_.keySet)
+         .toSet
+         .map { ts =>
+            ts -> borders.map { b =>
+               val value = sources.iterator.flatMap(_.get(ts).flatMap(_.get(b))).find(!_.isNaN).getOrElse(Double.NaN)
+               b -> value
+            }.toMap
+         }
+         .toMap
 
    /** The flows of one day in one dataset: one request, grouped per quarter hour and border (which allows more than the
      * 100 records a plain request returns)

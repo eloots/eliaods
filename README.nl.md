@@ -230,19 +230,21 @@ DateTime;DateTime UTC;Netherlands (MW);Germany (MW);Luxembourg (MW);France (MW);
 
 De stromen komen uit twee datasets van Elia:
 [ods026](https://opendata.elia.be/explore/dataset/ods026) bevat de gevalideerde stromen
-tot gisteren, en [ods160](https://opendata.elia.be/explore/dataset/ods160) de
-bijna-realtime stromen van vandaag, zo'n 15 minuten achter. Elia vervangt de
-bijna-realtime stromen na enkele dagen door gevalideerde. Eén request per dag haalt de
-stromen van alle grenzen op (twee voor vandaag en gisteren, omdat gisteren in ods026
-misschien nog niet volledig is).
+tot gisteren, en [ods160](https://opendata.elia.be/explore/dataset/ods160) alleen de
+bijna-realtime stromen van vandaag, zo'n 15 minuten achter. De gevalideerde stromen van
+een grens kunnen achterlopen: die over de Duitse grens publiceert Elia een dag later dan
+de andere. Terwijl de webapplicatie draait, samplet ze de bijna-realtime stromen van
+vandaag elke 15 minuten en bewaart ze in de cache, waar ze aanvullen wat ods026 nog niet
+heeft, ook voor de command line tool (zie de
+[documentatie](docs/web-app.nl.md#bijna-realtime-grensoverschrijdende-stromen-samplen) van
+de webapplicatie). Eén request per dag haalt de stromen van alle grenzen op.
 
 De stromen beginnen op 1 januari 2015, en de periode kan hoogstens vandaag eindigen. Niet
 elke grens bestond toen al: Luxemburg begint op 1 oktober 2017, het Verenigd Koninkrijk
 (Nemo Link) op 1 december 2018 en Duitsland (ALEGrO) op 21 september 2020. Vóór die datums
 is de kolom van de grens 0. Een stroom die Elia (nog) niet gepubliceerd heeft, is `nan`,
-en de nettosom dan ook: Elia publiceert de gevalideerde stromen over de Duitse grens een
-dag later dan de andere, dus de Duitse kolom van gisteren kan nog `nan` zijn. `-cb` kan
-niet gecombineerd worden met `-ap` of `-pr`.
+en de nettosom dan ook: zonder samples kan de Duitse kolom van gisteren nog `nan` zijn.
+`-cb` kan niet gecombineerd worden met `-ap` of `-pr`.
 
 ### Metingen die (nog) niet gepubliceerd zijn
 
@@ -428,11 +430,14 @@ gebruiker dezelfde; alleen de thuismap (`~`, `%LOCALAPPDATA%`) verschilt.
 Elke dag is een JSON-bestand in `v2/<regio>/<yyyy-MM-dd>.json`. Grensoverschrijdende
 stromen worden bewaard in `v2/cross-border/<yyyy-MM-dd>.json` zodra een dag meer dan 7
 dagen oud is, wanneer Elia zijn bijna-realtime stromen door gevalideerde vervangen heeft.
-Day-aheadprijzen worden apart bewaard, in `prices-v1/BE/<yyyy-MM-dd>.json`, zodra een dag
-volledig is (gepubliceerde prijzen veranderen niet), dus ook die van morgen. Elia kan
-gepubliceerde gegevens herzien; om een dag opnieuw op te halen en de cache bij te werken,
-gebruik je `-rc` op de command line of voeg je `refresh=true` toe aan de request van de
-web-API. De cache leeg je door de map te verwijderen.
+De bijna-realtime stromen die de webapplicatie samplet, worden bewaard in
+`v2/cross-border-sampled/<yyyy-MM-dd>.json`, tot ods026 elke grens van de dag heeft, of
+hoogstens 7 dagen. Day-aheadprijzen worden apart bewaard, in
+`prices-v1/BE/<yyyy-MM-dd>.json`, zodra een dag volledig is (gepubliceerde prijzen
+veranderen niet), dus ook die van morgen. Elia kan gepubliceerde gegevens herzien; om een
+dag opnieuw op te halen en de cache bij te werken, gebruik je `-rc` op de command line of
+voeg je `refresh=true` toe aan de request van de web-API. De cache leeg je door de map te
+verwijderen.
 
 ### De cache vullen
 

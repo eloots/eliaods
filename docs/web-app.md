@@ -21,8 +21,8 @@ prices](#day-ahead-prices)).
 
 The page retrieves a period day by day, so cached days are reused (see the README's
 [Cache](../README.md#cache)): first the PV and wind data, then the production data, which
-takes 12 requests to Elia per day, and the cross-border flows, one or two requests per
-day. Production and cross-border flows are retrieved at the same time, sharing
+takes 12 requests to Elia per day, and the cross-border flows, one request per day.
+Production and cross-border flows are retrieved at the same time, sharing
 `eliaods.parallelism` requests. A day that cannot be retrieved is skipped with a warning
 and shown as a gap. A request the browser cancels before it gets an answer (seen in
 headless Chrome only) is made again, at most twice.
@@ -93,6 +93,41 @@ Before the first day a period can start on (see
 [Retrieving Elia data](#retrieving-elia-data)) they answer 400. After it, but before the
 first day of their source, `/api/day`, `/api/production` and `/api/cross-border` answer
 404, and `/api/prices` gives the reason for each day without prices.
+
+## Sampling the near-real-time cross-border flows
+
+Elia publishes the cross-border flows in two datasets: ods160 has today's flows in near
+real time, ods026 the validated flows up to yesterday. But ods160 keeps only today's, and
+the validated flows of a border can lag: those across the German border come a day later
+than the others. So, once a day has ended, its flows across that border, and with them the
+net export and the total consumption, would be missing for a day.
+
+To fill that gap, the server samples ods160 every 15 minutes, as a background task
+scheduled with Pekko (`services.CrossBorderSampler`, started by `services.TasksModule`).
+It adds the flows to those sampled before in the cache
+(`v2/cross-border-sampled/<yyyy-MM-dd>.json`), a newer value replacing an older one. The
+cross-border flows of a day are then the validated ones, complemented by the samples where
+ods026 has no value yet. After midnight, ods160 keeps yesterday's flows for another 25 to
+50 minutes, and the last quarter hours of the day arrive then: in the first hour of the
+day, the server samples every 5 minutes, yesterday as well as today. Each run also
+reconciles: it discards the samples of an earlier day once ods026 has every border of it,
+or when the day is more than 7 days old. Only the validated flows are cached for good.
+
+- The samples are not validated: they show the flows as Elia measured them in near real
+  time, until the validated ones replace them.
+- Days are sampled only while the server runs: a day the server was not running for keeps
+  its gaps until ods026 fills them.
+- The command line tool samples nothing, but uses the samples in the shared cache.
+
+| Setting | Default | |
+|---|---|---|
+| `eliaods.cross-border-sampling.enabled` | true | Sample the near-real-time cross-border flows |
+| `eliaods.cross-border-sampling.interval` | 15 minutes | Time between the end of a run and the start of the next |
+| `eliaods.cross-border-sampling.midnight-interval` | 5 minutes | The same, in the first hour after midnight |
+| `eliaods.cross-border-sampling.initial-delay` | 10 seconds | Time between the server's start and the first run |
+
+The task runs on `elia-dispatcher`, takes a few requests to Elia per run, and logs at
+`INFO` level when it starts and when it discards a day's samples (logger `services`).
 
 ## Production use
 

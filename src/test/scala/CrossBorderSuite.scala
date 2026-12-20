@@ -130,3 +130,84 @@ class CrossBorderSuite extends munit.FunSuite:
       val today = LocalDate.parse("2026-12-19")
       assert(CrossBorder.fromElia(today.plusDays(1), today).isFailure)
    }
+
+   test("merge keeps the values of the first, and those of the second where the first has none") {
+      val first = Map(ts -> Map(Border.France -> 1.0, Border.Germany -> Double.NaN))
+      val second = Map(
+        ts -> Map(Border.France -> 9.0, Border.Germany -> 2.0, Border.Netherlands -> Double.NaN),
+        ts2 -> Map(Border.France -> 4.0))
+      val merged = CrossBorder.merge(first, second)
+      assertEquals(merged(ts)(Border.France), 1.0)
+      assertEquals(merged(ts)(Border.Germany), 2.0)
+      assert(merged(ts)(Border.Netherlands).isNaN)
+      assertEquals(merged(ts2), Map(Border.France -> 4.0))
+   }
+
+   test("combine takes each value from the first source that has one") {
+      val data = CrossBorder.combine(
+        day,
+        Map(ts -> Map(Border.France -> 1.0)),
+        Map(ts -> Map(Border.France -> 2.0, Border.Germany -> Double.NaN)),
+        Map(ts -> Map(Border.Germany -> 3.0), ts2 -> Map(Border.Netherlands -> 4.0)))
+      assertEquals(data(ts)(Border.France), 1.0)
+      assertEquals(data(ts)(Border.Germany), 3.0)
+      assertEquals(data(ts2)(Border.Netherlands), 4.0)
+      assert(data(ts2)(Border.France).isNaN)
+   }
+
+   tempDir.test("the sampled flows are stored per day, listed in order, and deleted") { dir =>
+      val cache = EliaCache(Success(dir))
+      val data = Map(ts -> Map(Border.Germany -> -12.5, Border.France -> Double.NaN))
+      assertEquals(cache.sampledCrossBorderDays, Vector())
+      cache.writeSampledCrossBorder(day, data).get
+      cache.writeSampledCrossBorder(day.minusDays(1), data).get
+      assertEquals(cache.sampledCrossBorderDays, Vector(day.minusDays(1), day))
+      assertEquals(cache.readSampledCrossBorder(day).get(ts)(Border.Germany), -12.5)
+      assertEquals(cache.readCrossBorder(day), None)
+      cache.deleteSampledCrossBorder(day).get
+      assertEquals(cache.readSampledCrossBorder(day), None)
+      assertEquals(cache.sampledCrossBorderDays, Vector(day.minusDays(1)))
+      assert(cache.deleteSampledCrossBorder(day).isSuccess)
+   }
+
+   test("the validated flows are complete with every quarter hour of every border that existed") {
+      val start = day.toDateTimeAtStartOfDay(EliaCache.BelgianTimeZone)
+      val all = (0 until 96).map(i => start.plusMinutes(15 * i) -> Border.values.map(_ -> 1.0).toMap).toMap
+      assert(CrossBorder.isValidatedComplete(day, all))
+      assert(!CrossBorder.isValidatedComplete(day, all - start))
+      assert(!CrossBorder.isValidatedComplete(day, all.updated(start, all(start) - Border.Germany)))
+      assert(!CrossBorder.isValidatedComplete(day, all.updated(start, all(start).updated(Border.Germany, Double.NaN))))
+      val early = LocalDate.parse("2016-03-01")
+      val earlyStart = early.toDateTimeAtStartOfDay(EliaCache.BelgianTimeZone)
+      val beforeAlegro = (0 until 96)
+         .map(i => earlyStart.plusMinutes(15 * i) -> Map(Border.France -> 1.0, Border.Netherlands -> 2.0))
+         .toMap
+      assert(CrossBorder.isValidatedComplete(early, beforeAlegro))
+   }
+
+   tempDir.test("the samples of a day too old to be complemented are discarded without contacting Elia") { dir =>
+      val cache = EliaCache(Success(dir))
+      val today = day.plusDays(EliaCache.MeasurementSettleDays + 1)
+      assert(CrossBorder.usesSamples(day, today.minusDays(1)))
+      assert(!CrossBorder.usesSamples(day, today))
+      cache.writeSampledCrossBorder(day, Map(ts -> Map(Border.France -> 1.0))).get
+      assertEquals(CrossBorder.discardSamples(day, today, cache), Success(CrossBorder.Sampling.Discarded))
+      assertEquals(cache.sampledCrossBorderDays, Vector())
+   }
+
+   test("yesterday is sampled in the first hour after midnight, Belgian time") {
+      assert(CrossBorder.isYesterdaySampled(DateTime.parse("2026-12-20T00:00:00+01:00")))
+      assert(CrossBorder.isYesterdaySampled(DateTime.parse("2026-12-20T00:59:00+01:00")))
+      assert(!CrossBorder.isYesterdaySampled(DateTime.parse("2026-12-20T01:00:00+01:00")))
+      assert(CrossBorder.isYesterdaySampled(DateTime.parse("2026-12-19T23:30:00Z"))) // 00:30 in Brussels
+   }
+
+   test("samples follow each other at the interval, more often after midnight, and never skip past it") {
+      val minute = 60000L
+      def delay(at: String) = CrossBorder.nextSampleDelayMillis(DateTime.parse(at), 15 * minute, 5 * minute)
+      assertEquals(delay("2026-12-19T14:00:00+01:00"), 15 * minute)
+      assertEquals(delay("2026-12-19T23:50:00+01:00"), 15 * minute)
+      assertEquals(delay("2026-12-19T23:58:00+01:00"), 7 * minute) // 00:05, not 00:13
+      assertEquals(delay("2026-12-20T00:20:00+01:00"), 5 * minute)
+      assertEquals(delay("2026-12-20T01:00:00+01:00"), 15 * minute)
+   }

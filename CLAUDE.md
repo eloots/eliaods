@@ -109,3 +109,7 @@ The key is needed only for prices (`-pr`, the web app's price charts). It lives 
   restores the period.
 - To try changes against a running server without disturbing a dev server on 9000, run the
   staged app on another port, and stop it by PID afterwards (`lsof -tiTCP:<port>`).
+- Background tasks are Play singletons bound eagerly in `services.TasksModule`, scheduled
+  with the injected Pekko `ActorSystem` and cancelled through `ApplicationLifecycle`. The
+  only one, `CrossBorderSampler`, samples Elia's near-real-time cross-border flows every 15
+  minutes into the cache (`CrossBorder.sample`); see `docs/web-app.md`.

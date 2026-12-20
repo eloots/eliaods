@@ -16,6 +16,8 @@
 \usepackage{graphicx}
 \usepackage{booktabs}
 \usepackage{enumitem}
+\usepackage{placeins}
+\usepackage{needspace}
 \usepackage{xcolor}
 \usepackage[hidelinks]{hyperref}
 
@@ -27,7 +29,7 @@
 \title{\texttt{eliaods}: project summary\\[4pt]
   \large Belgian electricity data from Elia Open Data and ENTSO-E}
 \author{}
-\date{Since 11 December 2026 \\ \small Last updated: 19 December 2026}
+\date{Since 11 December 2026 \\ \small Last updated: 20 December 2026}
 
 \begin{document}
 
@@ -220,6 +222,59 @@ On the first day of the work, two parts were added:
     in a panel below it.}
 \end{figure}
 
+\FloatBarrier
+\section{Near-real-time cross-border flows (19--20 December)}
+
+\paragraph{The gap.} The cross-border charts showed no German flows for yesterday, and
+with them no net export and no total consumption. An analysis of Elia's two datasets
+explained why:
+\begin{itemize}
+  \item The validated flows (ods026) were complete up to yesterday for four borders, but
+    the German border ended a day earlier: Elia validates it a day later.
+  \item The near-real-time flows (ods160) follow the measurements within about 45 minutes,
+    but hold only today. The code's attempt to fill yesterday from ods160 could therefore
+    never work.
+\end{itemize}
+
+\paragraph{The approach.} The owner proposed that the web application sample the
+near-real-time flows while it runs, keep them in the cache for display, and reconcile them
+with the validated flows: once those are available, the samples are discarded.
+\begin{itemize}
+  \item A background task, scheduled with Pekko as the owner suggested, samples ods160
+    every 15 minutes and adds the flows to those sampled before, in a separate cache file
+    per day.
+  \item The flows of a day are the validated ones, complemented by the samples where
+    ods026 has no value yet. The command line tool uses the samples too, through the
+    shared cache.
+\end{itemize}
+
+\needspace{10\baselineskip}
+\paragraph{Measuring midnight.} One question remained: what happens to the end of a day?
+A probe queried ods160 around midnight. Its answer changed the design:
+
+\begin{center}
+  \begin{tabular}{ll}
+    \toprule
+    Time & What ods160 held \\
+    \midrule
+    23:50 & today, up to 23:15 \\
+    00:02 and 00:10 & still yesterday, up to 23:30 \\
+    00:25 & still yesterday, up to 23:45 \\
+    00:50 & only the new day \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\noindent ods160 keeps the day that ended for another 25 to 50 minutes, and its last
+quarter hours arrive only then. The first night's samples, taken for today only, indeed
+ended at 23:15. In the first hour after midnight, the task now also samples yesterday,
+every 5 minutes.
+
+\paragraph{Reconciliation.} Each run discards the samples of an earlier day once ods026
+has every border for every quarter hour, or when the day is more than 7 days old. The
+core cache files, written after 7 days, only ever hold validated flows: the samples bridge
+the gap and leave no trace.
+
 \section{Way of working}
 
 \begin{itemize}
@@ -236,7 +291,7 @@ On the first day of the work, two parts were added:
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 42 \\
+    Commits on \texttt{main} since 11 December & 43 \\
     Releases & 4 (v0.3.0 to v0.6.0) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\
