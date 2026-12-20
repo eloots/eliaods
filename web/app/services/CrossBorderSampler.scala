@@ -28,9 +28,9 @@ import play.api.{Configuration, Logging}
 import org.eloots.eliaods.CrossBorder
 
 /** Samples Elia's near-real-time cross-border flows at an interval, so they can complement the validated flows once the
-  * day has ended, until those are complete (see [[CrossBorder.sample]]). Samples more often just after midnight, when
-  * the last quarter hours of the day arrive (see [[CrossBorder.nextSampleDelayMillis]]). Runs on the Elia thread pool;
-  * the next run is scheduled when a run ends.
+  * day has ended, until those are complete (see `CrossBorder.sample`). Samples more often just after midnight, when the
+  * last quarter hours of the day arrive (see `CrossBorder.nextSampleDelayMillis`). Runs on the Elia thread pool; the
+  * next run is scheduled when a run ends.
   */
 @Singleton
 class CrossBorderSampler @Inject() (
