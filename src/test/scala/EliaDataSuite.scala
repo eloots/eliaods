@@ -93,6 +93,25 @@ class EliaDataSuite extends munit.FunSuite:
       assert(none.failed.get.isInstanceOf[EliaData.InconsistentDataException], none)
    }
 
+   test("a day without wind data keeps its PV data, with wind as missing, and is not complete") {
+      val date = LocalDate.parse("2026-12-19")
+      val day = dayData(date)
+      val pv: EliaPVData = day.map((ts, sample) => ts -> sample.eliaPVDataElement)
+      // Some wind samples only, as when Elia has published part of the day
+      val someWind: EliaWindData = day.toVector.sortBy(_._1).take(10).map((ts, s) => ts -> s.eliaWindDataElement).toMap
+
+      for wind <- Seq(Map.empty, someWind) do
+         assertEquals(EliaData.checkConsistency(Success(pv), Success(wind), None), Success(()))
+         val merged = EliaData.mergeData(Success(pv), Success(wind), None).get
+         assertEquals(merged.keySet, pv.keySet)
+         assertEquals(merged.values.map(_.eliaPVDataElement.PVMeasured).toSet, Set(19.0))
+         assertEquals(merged.count(!_._2.eliaWindDataElement.windMeasured.isNaN), wind.size)
+         assert(!EliaCache.isComplete(date, merged, today = date.plusDays(2)))
+
+      val withoutPV = EliaData.checkConsistency(Success(Map.empty), Success(someWind), None)
+      assert(withoutPV.failed.get.isInstanceOf[EliaData.InconsistentDataException], withoutPV)
+   }
+
    tempDir.test("a period is the merge of its days, retrieved in parallel from the cache") { dir =>
       val cache = EliaCache(Success(dir))
       val period = EliaData.days(LocalDate.parse("2026-10-23"), LocalDate.parse("2026-10-27"))

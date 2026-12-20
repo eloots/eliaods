@@ -243,8 +243,20 @@ object EliaData:
          merged <- mergeData(pvData, windData, productionData)
       } yield merged
 
-   /** PV and wind data must be available for the same sample times. Production data may be missing for some of these
-     * (Elia's production data sometimes has gaps): those samples are reported without production data.
+   /** The wind values of a sample Elia has no wind data for: shown as a gap */
+   val MissingWind: EliaWindDataElements = (
+     windMeasured = Double.NaN,
+     windMeasuredOffshore = Double.NaN,
+     windMeasuredOnshore = Double.NaN,
+     windMostRecentForecast = Double.NaN,
+     windMonitoredCapacity = Double.NaN,
+     windLoadFactor = Double.NaN)
+
+   /** A day needs PV data: its sample times are those of the day. Wind data may be missing for some or all of them:
+     * when Elia moves a day from its near-real-time wind dataset to its historical one, a few hours after midnight, the
+     * day is in neither for a while. Those samples are reported without wind data (NaN). Production data may be missing
+     * for some samples as well (Elia's production data sometimes has gaps): those samples are reported without
+     * production data.
      */
    def checkConsistency(
        pvDataT: Try[EliaPVData],
@@ -252,15 +264,15 @@ object EliaData:
        productionDataOT: Option[Try[EliaProductionData]]): Try[Unit] =
       for {
          pvData <- pvDataT
-         windData <- windDataT
+         _ <- windDataT
          productionKeySetO <- productionDataOT match
             case Some(productionDataT) => productionDataT.map(productionData => Some(productionData.keySet))
             case None                  => Success(None)
          pvKeySet = pvData.keySet
          _ <- productionKeySetO match
-            case Some(productionKeySet) if pvKeySet != windData.keySet || !productionKeySet.exists(pvKeySet.contains) =>
+            case Some(productionKeySet) if pvKeySet.isEmpty || !productionKeySet.exists(pvKeySet.contains) =>
                Failure(InconsistentDataException("No PV/Wind energy and production data found for the specified date"))
-            case None if pvKeySet.isEmpty || pvKeySet != windData.keySet =>
+            case None if pvKeySet.isEmpty =>
                Failure(InconsistentDataException("No PV/Wind energy data found for the specified date"))
             case _ =>
                Success(())
@@ -270,30 +282,13 @@ object EliaData:
        pvDataT: Try[EliaPVData],
        windDataT: Try[EliaWindData],
        productionDataOT: Option[Try[EliaProductionData]]): Try[EliaAgregateData] =
-      productionDataOT match
-         case Some(productionDataT) =>
-            for {
-               pvData <- pvDataT
-               windData <- windDataT
-               productionData <- productionDataT
-               sampleDateTimes = pvData.keySet.toVector.sorted
-               mergedData =
-                  for {
-                     sampleDateTime <- sampleDateTimes
-                     pvSample = pvData(sampleDateTime)
-                     windSample = windData(sampleDateTime)
-                     productionSampleO = productionData.get(sampleDateTime)
-                  } yield sampleDateTime -> ((pvSample, windSample, productionSampleO))
-            } yield mergedData.toMap
-         case None =>
-            for {
-               pvData <- pvDataT
-               windData <- windDataT
-               sampleDateTimes = pvData.keySet.toVector.sorted
-               mergedData =
-                  for {
-                     sampleDateTime <- sampleDateTimes
-                     pvSample = pvData(sampleDateTime)
-                     windSample = windData(sampleDateTime)
-                  } yield sampleDateTime -> ((pvSample, windSample, None))
-            } yield mergedData.toMap
+      for {
+         pvData <- pvDataT
+         windData <- windDataT
+         productionDataO <- productionDataOT match
+            case Some(productionDataT) => productionDataT.map(Some(_))
+            case None                  => Success(None)
+      } yield pvData.map { (sampleDateTime, pvSample) =>
+         val windSample = windData.getOrElse(sampleDateTime, MissingWind)
+         sampleDateTime -> ((pvSample, windSample, productionDataO.flatMap(_.get(sampleDateTime))))
+      }

@@ -284,6 +284,19 @@ the gap and leave no trace.
     \opt{-pp -pr -cb} both. Without them, \opt{-pp} still fills every source.
 \end{itemize}
 
+\section{PV without wind (20 December)}
+
+\begin{itemize}
+  \item A probe of Elia's PV and wind datasets on the night of 19 to 20 December showed
+    that the day that ended disappears from the near-real-time wind dataset at midnight,
+    and reaches the historical one only at about 06:05. In between, the server failed the
+    whole day, PV included, although the PV data was still available.
+  \item A day now only needs PV data: wind is shown as a gap where Elia has none, and such
+    a day is not cached as complete. The near-real-time PV dataset drops the day at about
+    05:15, hours before the historical one has its values, so both sources still have a
+    gap in the morning.
+\end{itemize}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -300,7 +313,7 @@ the gap and leave no trace.
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 45 \\
+    Commits on \texttt{main} since 11 December & 46 \\
     Releases & 5 (v0.3.0 to v0.7.0) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\
