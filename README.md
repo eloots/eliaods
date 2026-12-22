@@ -477,3 +477,9 @@ in all (75 days took under 4 minutes). The cache then takes about 250 MB, of whi
 
 While the web application runs, it fills the cache with the recent days itself, once a
 day: see the [documentation](docs/web-app.md#filling-the-cache-every-day).
+
+## License
+
+Copyright 2026 - Eric Loots. Licensed under the Apache License, Version 2.0: see
+[LICENSE](LICENSE) and [NOTICE](NOTICE). The data the applications retrieve is published
+by Elia and ENTSO-E under their own terms.

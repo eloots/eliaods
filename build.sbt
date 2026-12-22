@@ -22,6 +22,15 @@ ThisBuild / dynverSeparator := "-"
 // formatting" step must catch unformatted code.
 ThisBuild / scalafmtOnCompile := !insideCI.value
 
+// The license header of the source files (sbt-header, see project/LicenseHeader.scala), for root and web: in the Scala
+// sources, and in the web application's JavaScript and CSS. `headerCreateAll` adds it where it is missing, and CI's
+// `headerCheckAll` fails without it.
+ThisBuild / headerLicense := Some(LicenseHeader.license)
+ThisBuild / headerMappings := Map(
+  HeaderFileType.scala -> LicenseHeader.style,
+  HeaderFileType("js") -> LicenseHeader.style,
+  HeaderFileType("css") -> LicenseHeader.style)
+
 import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageJvm
 import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageOptions
 import sbtnativeimage.NativeImagePlugin.autoImport.nativeImageVersion
@@ -82,4 +91,6 @@ lazy val web = project
      libraryDependencies ++= Seq(
        guice,
        // Served from /assets/lib/echarts/... (same origin, so Play's default Content-Security-Policy allows it)
-       "org.webjars.npm" % "echarts" % "6.1.0"))
+       "org.webjars.npm" % "echarts" % "6.1.0"),
+     // The license header in the JavaScript and CSS too
+     Compile / headerSources ++= ((baseDirectory.value / "public") ** ("*.js" || "*.css")).get)

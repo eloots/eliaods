@@ -26,6 +26,7 @@ sbt nativeImage                # CLI native binary in target/native-image/eliaod
 sbt web/run                    # web app in dev mode on localhost:9000
 sbt web/stage                  # staged web app in web/target/universal/stage
 sbt "scalafmtCheckAll ; web/scalafmtCheckAll ; scalafmtSbtCheck"   # as in CI
+sbt "headerCheckAll ; web/headerCheckAll"                          # license headers, as in CI
 ```
 
 The compiler runs with `-Wunused:all`: keep the build free of unused warnings.
@@ -33,6 +34,21 @@ The compiler runs with `-Wunused:all`: keep the build free of unused warnings.
 sbt formats the Scala sources on compile (`scalafmtOnCompile`, off on CI, where the check
 above catches unformatted code). `*.sbt` files are not covered: format them with
 `sbt scalafmtSbt`.
+
+## License
+
+The project is licensed under Apache 2.0 (`LICENSE`, `NOTICE`). Every Scala, sbt,
+JavaScript and CSS file starts with the license header of `project/LicenseHeader.scala`,
+followed by an empty line. CI fails without it. sbt-header adds it to new Scala,
+JavaScript and CSS files:
+
+```bash
+sbt "headerCreateAll ; web/headerCreateAll"
+```
+
+The plugin does not cover `*.sbt` files and `project/*.scala`: copy the header into them
+by hand. Keep `LICENSE` the verbatim Apache 2.0 text: the copyright line belongs in
+`NOTICE` and the headers.
 
 ## ENTSO-E API key: never expose it
 

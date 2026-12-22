@@ -33,6 +33,10 @@ jobs:
       - name: Check code formatting
         run: sbt "scalafmtCheckAll ; web/scalafmtCheckAll ; scalafmtSbtCheck"
 
+      # Every Scala, JavaScript and CSS source file has the Apache 2.0 license header (sbt-header)
+      - name: Check license headers
+        run: sbt "headerCheckAll ; web/headerCheckAll"
+
       # The tests use saved ENTSO-E responses: no API key needed
       - name: Run tests
         run: sbt test

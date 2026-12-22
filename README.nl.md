@@ -496,3 +496,9 @@ daarna ongeveer 250 MB groot, waarvan zo'n 70 MB grensoverschrijdende stromen.
 
 Terwijl de webapplicatie draait, vult ze de cache zelf met de recente dagen, één keer per
 dag: zie de [documentatie](docs/web-app.nl.md#de-cache-elke-dag-vullen).
+
+## Licentie
+
+Copyright 2026 - Eric Loots. Gelicentieerd onder de Apache License, Version 2.0: zie
+[LICENSE](LICENSE) en [NOTICE](NOTICE). De gegevens die de applicaties ophalen, worden
+door Elia en ENTSO-E onder hun eigen voorwaarden gepubliceerd.

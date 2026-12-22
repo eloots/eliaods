@@ -382,6 +382,19 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
     back to the directory the start script sets, so every line goes to the same file.
 \end{itemize}
 
+\section{Apache 2.0 license (22 December)}
+
+\begin{itemize}
+  \item The public repository had no license. The whole history was rewritten so that
+    every commit, from the first one on, has \texttt{LICENSE} (the verbatim Apache 2.0
+    text) and \texttt{NOTICE} in its root, and a license header in every Scala, sbt,
+    JavaScript and CSS file. Authors, dates, messages and the eight tags were kept; each
+    rewritten commit was checked against its original, and the old history was saved in a
+    backup before \texttt{main} and the tags were force-pushed.
+  \item New files keep the header: sbt-header adds it, and a CI step fails without it. The
+    README has a License section.
+\end{itemize}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -398,8 +411,8 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 52 \\
-    Releases & 6 (v0.3.0 to v0.8.0), and pre-release v0.9.0-RC1 \\
+    Commits on \texttt{main} since 11 December & 53 \\
+    Releases & 6 (v0.3.0 to v0.8.0), 2 pre-releases \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\
     Documentation & English and Dutch \\
