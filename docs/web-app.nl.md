@@ -164,6 +164,35 @@ De taak draait op `elia-dispatcher`, kost enkele requests naar Elia per run en b
 logt op niveau `INFO` wanneer ze start en wanneer ze de samples van een dag weggooit
 (logger `services`).
 
+## De cache elke dag vullen
+
+Een tweede taak houdt de cache gevuld met de recente dagen, zodat die al in de cache
+zitten voordat iemand erom vraagt: op een server die weinig bezocht wordt, komt een dag
+anders pas in de cache wanneer iemand hem voor het eerst toont. Eén keer per dag, en kort
+na de start van de server, doet ze wat `-pp` van de command line tool doet (zie [De cache
+vullen](../README.nl.md#de-cache-vullen)), voor de 14 dagen tot 2 dagen geleden: de PV-,
+wind- en productiegegevens van Elia, de grensoverschrijdende stromen (die vanaf 8 dagen
+geleden in de cache komen) en, met een API-sleutel van ENTSO-E, de day-aheadprijzen.
+Latere dagen komen sowieso niet in de cache. Dagen die al in de cache zitten, worden
+overgeslagen: een run doet dus alleen requests voor dagen die nog niet in de cache zitten,
+en probeert de dagen opnieuw die bij een vorige run nog niet volledig waren. Een dag
+Elia-gegevens kost ongeveer 14 requests, de meeste voor de productiegegevens.
+
+| Instelling | Standaard | |
+|---|---|---|
+| `eliaods.cache-filling.enabled` | true | De cache elke dag vullen |
+| `eliaods.cache-filling.days` | 14 | Aantal dagen dat gevuld wordt, tot 2 dagen geleden |
+| `eliaods.cache-filling.time-of-day` | 13:00 | Tijdstip van de dagelijkse run (Belgische tijd) |
+| `eliaods.cache-filling.run-at-start` | true | Ook kort na de start van de server een run doen |
+| `eliaods.cache-filling.initial-delay` | 2 minutes | Tijd tussen de start van de server en die run |
+| `eliaods.cache-filling.parallelism` | 2 | Aantal dagen dat tegelijk opgehaald wordt |
+| `eliaods.cache-filling.pacing-interval` | 1 second | Pauze na elk blok van 31 dagen waarvoor gegevens opgehaald werden |
+
+De taak draait op `elia-dispatcher`, en logt op niveau `INFO` wanneer ze start, en per run
+een regel zoals `-pp` die toont, gevolgd door het aantal dagen dat nog niet in de cache
+zit (logger `services`). Om ook oudere dagen in de cache te zetten, run je `-pp` van de
+command line tool één keer met dezelfde cache.
+
 ## In productie
 
 ```

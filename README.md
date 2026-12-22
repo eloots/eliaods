@@ -474,3 +474,6 @@ An empty cache takes about 40,000 requests to Elia, most of them for production 
 per day), and some 140 to ENTSO-E, each of which takes 10 to 20 seconds: about two hours
 in all (75 days took under 4 minutes). The cache then takes about 250 MB, of which some
 70 MB are cross-border flows.
+
+While the web application runs, it fills the cache with the recent days itself, once a
+day: see the [documentation](docs/web-app.md#filling-the-cache-every-day).

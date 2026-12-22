@@ -109,8 +109,10 @@ The key is needed only for prices (`-pr`, the web app's price charts). It lives 
   restores the period.
 - To try changes against a running server without disturbing a dev server on 9000, run the
   staged app on another port, and stop it by PID afterwards (`lsof -tiTCP:<port>`).
-- Background tasks are Play singletons bound eagerly in `services.TasksModule`, scheduled
-  with the injected Pekko `ActorSystem` and cancelled through `ApplicationLifecycle`. The
-  only one, `NearRealTimeSampler`, samples Elia's near-real-time cross-border flows and PV
-  and wind data every 15 minutes into the cache (`CrossBorder.sample`,
-  `PVWindSamples.sample`); see `docs/web-app.md`.
+- Background tasks are Play singletons bound eagerly in `services.TasksModule`,
+  scheduled with the injected Pekko `ActorSystem` and cancelled through
+  `ApplicationLifecycle`. `NearRealTimeSampler` samples Elia's near-real-time cross-border
+  flows and PV and wind data every 15 minutes into the cache (`CrossBorder.sample`,
+  `PVWindSamples.sample`); `CacheFiller` fills the cache with the recent days once a day
+  (`Prepopulate.recentPeriod`, `Prepopulate.recentSources`, as `-pp` does); see
+  `docs/web-app.md`.

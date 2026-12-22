@@ -115,3 +115,33 @@ class PrepopulateSuite extends munit.FunSuite:
           Prepopulate.Problem("elia", d("2026-01-06"), "retrieved, but not complete: not cached")))
       assertEquals(elia.cached.size, 8)
    }
+
+   test("a daily run fills the given number of days up to 2 days ago") {
+      assertEquals(Prepopulate.recentPeriod(d("2026-12-22"), 14), (d("2026-12-07"), d("2026-12-20")))
+      assertEquals(Prepopulate.recentPeriod(d("2026-12-22"), 0), (d("2026-12-20"), d("2026-12-20")))
+   }
+
+   test("a daily run's sources: prices only with an API key, cross-border flows up to 8 days ago") {
+      val today = d("2026-12-22")
+      val without = Prepopulate.recentSources("Belgium", 2, today, None)
+      assertEquals(without.map(_.name), Vector("PV, wind and production", "cross-border flows"))
+      assertEquals(without.last.lastDay, Some(d("2026-12-14")))
+      assertEquals(Prepopulate.recentSources("Belgium", 2, today, Some("key")).map(_.name).last, "prices")
+   }
+
+   test("the next daily run is today if its time is still ahead, otherwise tomorrow, in Belgian time") {
+      val zone = EliaCache.BelgianTimeZone
+      val at13 = org.joda.time.LocalTime(13, 0)
+      def delay(now: String, time: org.joda.time.LocalTime = at13) =
+         Prepopulate.nextRunDelayMillis(org.joda.time.DateTime(now, zone), time)
+      val hour = 3600 * 1000L
+      assertEquals(delay("2026-12-22T09:00"), 4 * hour)
+      assertEquals(delay("2026-12-22T13:00"), 24 * hour)
+      assertEquals(delay("2026-12-22T20:00"), 17 * hour)
+      // From UTC: the time of day is Belgian
+      assertEquals(Prepopulate.nextRunDelayMillis(org.joda.time.DateTime("2026-12-22T11:00Z"), at13), hour)
+      // Daylight saving time starts on 2027-03-28: 02:30 does not exist, the run moves an hour later, to 03:30
+      assertEquals(delay("2027-03-28T00:00", org.joda.time.LocalTime(2, 30)), 2 * hour + hour / 2)
+      // Daylight saving time ends on 2026-10-25: that day has 25 hours
+      assertEquals(delay("2026-10-24T13:00"), 25 * hour)
+   }

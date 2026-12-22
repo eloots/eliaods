@@ -153,6 +153,34 @@ The task runs on `elia-dispatcher`, takes a few requests to Elia per run and sou
 logs at `INFO` level when it starts and when it discards a day's samples (logger
 `services`).
 
+## Filling the cache every day
+
+A second task keeps the cache filled with the recent days, so that they are cached before
+anyone asks for them: on a server that few people visit, a day would otherwise only be
+cached when someone first shows it. Once a day, and shortly after the server starts, it
+does what the command line tool's `-pp` does (see [Filling the
+cache](../README.md#filling-the-cache)), for the 14 days up to 2 days ago: Elia's PV, wind
+and production data, the cross-border flows (cached from 8 days ago) and, with an ENTSO-E
+API key, the day-ahead prices. Later days are not cached anyway. Days already cached are
+skipped, so a run only makes requests for days that are not cached yet, and retries those
+that were not complete in an earlier run. A day of Elia data takes about 14 requests, most
+of them for its production data.
+
+| Setting | Default | |
+|---|---|---|
+| `eliaods.cache-filling.enabled` | true | Fill the cache every day |
+| `eliaods.cache-filling.days` | 14 | Number of days filled, up to 2 days ago |
+| `eliaods.cache-filling.time-of-day` | 13:00 | Time of the daily run (Belgian time) |
+| `eliaods.cache-filling.run-at-start` | true | Also run shortly after the server starts |
+| `eliaods.cache-filling.initial-delay` | 2 minutes | Time between the server's start and that run |
+| `eliaods.cache-filling.parallelism` | 2 | Number of days retrieved at the same time |
+| `eliaods.cache-filling.pacing-interval` | 1 second | Pause after each chunk of 31 days for which data was retrieved |
+
+The task runs on `elia-dispatcher`, and logs at `INFO` level when it starts, and per run a
+line as `-pp` prints it, followed by the number of days that are not cached yet (logger
+`services`). To fill the cache with older days too, run the command line tool's `-pp` once
+with the same cache.
+
 ## Production use
 
 ```

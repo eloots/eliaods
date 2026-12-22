@@ -326,6 +326,49 @@ the gap and leave no trace.
     source loads, and ``no data for this period'' when the source has none.
 \end{itemize}
 
+\section{The sampling at work, and filling the cache (21--22 December)}
+
+\paragraph{The question.} Would the samples of the Raspberry Pi keep a day whole while
+Elia moves it from its near-real-time datasets to its historical ones? A probe queried
+both the Pi and Elia's four PV and wind datasets every 15 minutes, from the evening of
+20 December until the next morning, and was followed by checks until 22 December.
+
+\paragraph{What it showed.} The handover took far longer than for 19 December:
+
+\begin{center}
+  \begin{tabular}{lll}
+    \toprule
+    Time & Elia's data for 20 December & What the Pi served \\
+    \midrule
+    20 Dec, 20:13 & near-real-time datasets only & 81 PV, 80 wind \\
+    21 Dec, 00:15 & wind gone from ods086 & all 96, from samples \\
+    05:30 & PV gone from ods210: none left & all 96, from samples \\
+    11:20 & PV values in ods209 & PV Elia, wind samples \\
+    20:00 & still no wind in ods031 & PV Elia, wind samples \\
+    22 Dec, 09:00 & wind in ods031 & PV and wind Elia \\
+    \bottomrule
+  \end{tabular}
+\end{center}
+
+\noindent For almost six hours Elia had no PV or wind measurement of the day at all, and
+for more than a day no wind; for 19 December, wind had returned after six hours. The Pi
+served the whole day throughout. It took each source from Elia as soon as Elia had it,
+per quarter hour: its PV total then equalled the sum of Elia's figures, and at noon its
+wind, 895.25\,MW, the sum of Elia's five regional values. Without the samples the day
+would have been empty for six hours, and without wind for a day.
+
+\paragraph{The problem left.} The samples bridge the gap, but discarding them caches
+nothing: a day only enters the cache when someone shows it. On a server that few people
+visit, the cache stays empty, and the first visit after a quiet spell waits for Elia,
+about 14 requests per day, most of them for the production data.
+
+\paragraph{The solution.} A second background task, next to the sampler, fills the cache
+once a day (13:00) and shortly after the server starts. It reuses the code of
+\opt{-pp} for the 14 days up to 2 days ago: PV, wind and production, the cross-border
+flows and, with an API key, the prices. Cached days are skipped and incomplete ones are
+retried by the next run, so a run is cheap. Tried on a staged server, the first run took
+20 seconds; the only day left out was 20 December, then still without wind.
+
 \section{Way of working}
 
 \begin{itemize}
@@ -342,7 +385,7 @@ the gap and leave no trace.
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 49 \\
+    Commits on \texttt{main} since 11 December & 50 \\
     Releases & 6 (v0.3.0 to v0.8.0) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\

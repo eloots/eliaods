@@ -493,3 +493,6 @@ Een lege cache vullen kost ongeveer 40.000 requests naar Elia, de meeste voor
 productiegegevens (12 per dag), en een 140-tal naar ENTSO-E, die elk 10 tot 20 seconden
 duren: in totaal ongeveer twee uur (75 dagen duurden minder dan 4 minuten). De cache is
 daarna ongeveer 250 MB groot, waarvan zo'n 70 MB grensoverschrijdende stromen.
+
+Terwijl de webapplicatie draait, vult ze de cache zelf met de recente dagen, één keer per
+dag: zie de [documentatie](docs/web-app.nl.md#de-cache-elke-dag-vullen).

@@ -93,4 +93,4 @@ class NearRealTimeSampler @Inject() (
       catch case NonFatal(e) => logger.error(s"Sampling the ${source.name} failed", e)
 
 /** Starts the background tasks with the application (enabled in application.conf) */
-class TasksModule extends SimpleModule(bind[NearRealTimeSampler].toSelf.eagerly())
+class TasksModule extends SimpleModule(bind[NearRealTimeSampler].toSelf.eagerly(), bind[CacheFiller].toSelf.eagerly())

@@ -16,7 +16,7 @@ package org.eloots.eliaods
 import scala.util.{Failure, Success, Try}
 
 import com.typesafe.config.ConfigFactory
-import org.joda.time.LocalDate
+import org.joda.time.{DateTime, DateTimeZone, LocalDate, LocalTime}
 
 /** Fills the cache: retrieves the data of every day that is not cached yet, from the newest day to the oldest, in
   * chunks of [[EliaData.MaxPeriodDays]] days, with a pause after each chunk for which data was retrieved. Days that are
@@ -33,6 +33,24 @@ object Prepopulate:
 
    /** The last day that can be cached: Elia data is only cached once the day ended at least a day ago */
    def lastDay(today: LocalDate): LocalDate = today.minusDays(2)
+
+   /** The period a daily run fills (the web application's cache filling): the `days` days up to [[lastDay]] */
+   def recentPeriod(today: LocalDate, days: Int): (LocalDate, LocalDate) =
+      val end = lastDay(today)
+      (end.minusDays(days.max(1) - 1), end)
+
+   /** The time until the next run at `timeOfDay` (Belgian time): today if that is still ahead, otherwise tomorrow. A
+     * time that does not exist on a day (when daylight saving time starts) moves an hour later.
+     */
+   def nextRunDelayMillis(now: DateTime, timeOfDay: LocalTime): Long =
+      val zone = EliaCache.BelgianTimeZone
+      val belgian = now.withZone(zone)
+      def at(day: LocalDate): DateTime =
+         val local = day.toLocalDateTime(timeOfDay).toDateTime(DateTimeZone.UTC).getMillis
+         DateTime(zone.convertLocalToUTC(local, false), zone)
+      val today = at(belgian.toLocalDate)
+      val next = if today.isAfter(belgian) then today else at(belgian.toLocalDate.plusDays(1))
+      next.getMillis - belgian.getMillis
 
    /** A kind of data that is cached per day
      *
@@ -127,6 +145,20 @@ object Prepopulate:
         fetch = days =>
            perDay(days, parallelism)(day =>
               EliaData.fetch(day.toDateTimeAtStartOfDay, region, addProductionData = true, cache = cache)))
+
+   /** The sources of a daily run (the web application's cache filling): PV, wind and production, the cross-border
+     * flows, and the prices when there is an API key. Elia's production data of the days before its PV and wind data
+     * start is left out: a daily run only fills recent days.
+     */
+   def recentSources(
+       region: String,
+       parallelism: Int,
+       today: LocalDate,
+       apiKey: Option[String],
+       cache: EliaCache = EliaCache.default,
+       priceCache: PriceCache = PriceCache.default): Vector[Source] =
+      Vector(eliaSource(region, parallelism, cache), crossBorderSource(parallelism, today, cache)) ++
+         apiKey.map(pricesSource(_, priceCache))
 
    /** Elia's production data of the days before its PV and wind data start (only the web application shows those) */
    def productionSource(region: String, parallelism: Int, cache: EliaCache = EliaCache.default): Source =
