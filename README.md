@@ -17,6 +17,23 @@ The CLI application allows one to:
   this information at the European level. In this application, only data specific to the
   Belgian market is utilised.
 
+The data sources:
+
+- Photovoltaic:
+  - [ods032 - Photovoltaic power production estimation and forecast on Belgian grid (Historical) - data up to 25/10/2026](https://opendata.elia.be/explore/dataset/ods032/information/)
+  - [ods209 - Photovoltaic power production estimation and forecast on Belgian grid (Historical) - data as of 26/10/2026](https://opendata.elia.be/explore/dataset/ods209/information/)
+  - [ods210 - Photovoltaic power production estimation and forecast on Belgian grid (Near real-time)](https://opendata.elia.be/explore/dataset/ods210/information/)
+- Wind:
+  - [ods086 - Wind power production estimation and forecast on Belgian grid (Near real-time)](https://opendata.elia.be/explore/dataset/ods086/information/)
+  - [ods031 - Wind power production estimation and forecast on Belgian grid (Historical)](https://opendata.elia.be/explore/dataset/ods031/information/)
+- Production by fuel type:
+  - [ods201 - Total generation - aggregated by fuel type](https://opendata.elia.be/explore/dataset/ods201/information/)
+- Cross-border flows:
+  - [ods026 - Physical flow - by border](https://opendata.elia.be/explore/dataset/ods026/information/)
+  - [ods160 - Physical flow - by border (Near real-time)](https://opendata.elia.be/explore/dataset/ods160/information/)
+- ENTSO-E pricing:
+  - [ENTSO-E EPEX SPOT pricing Belgian zone](https://transparency.entsoe.eu/market/energyPrices?appState=%7B%22sa%22%3A%5B%22BZN%7C10YBE----------2%22%5D%2C%22st%22%3A%22BZN%22%2C%22mm%22%3Atrue%2C%22ma%22%3Afalse%2C%22sp%22%3A%22HALF%22%2C%22dt%22%3A%22TABLE%22%2C%22df%22%3A%222026-12-22%22%2C%22ii%22%3Anull%2C%22ps%22%3Anull%2C%22tz%22%3A%22CET%22%7D)
+
 After retrieval of the data for a given time period, the retrieved data is cached on disk
 for periods during which the data is static. Subsequent queries for which the data is
 cached will be fast as no online retrieval is required. See [Cache](#cache).
