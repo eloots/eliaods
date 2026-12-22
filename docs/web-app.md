@@ -7,6 +7,11 @@ What the page shows is described in the
 its data, its configuration, its JSON API and running it in production. The configuration
 is in [`web/conf/application.conf`](../web/conf/application.conf).
 
+For an overview of what happens after **Show**, see the [request/response
+diagram](request-flow.pdf): the requests from the browser to the server, how the server
+answers from the cache or from Elia and ENTSO-E, and the background tasks that fill the
+cache.
+
 ## Running
 
 ```
