@@ -377,6 +377,9 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
     directory (or \texttt{ELIAODS\_LOG\_DIR}), one file per day, kept for 30 days.
   \item Each cache-filling run now logs when it starts and how long it took, so a late or
     slow run shows in the log.
+  \item On the Pi, the first line of the log landed in the directory the server was started
+    from: logging starts before Play sets the application's directory. The log now falls
+    back to the directory the start script sets, so every line goes to the same file.
 \end{itemize}
 
 \section{Way of working}
@@ -395,7 +398,7 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 51 \\
+    Commits on \texttt{main} since 11 December & 52 \\
     Releases & 6 (v0.3.0 to v0.8.0), and pre-release v0.9.0-RC1 \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\

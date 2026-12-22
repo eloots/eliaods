@@ -6,7 +6,7 @@
 
   <!-- The log files: in ELIAODS_LOG_DIR, by default the logs directory of the application
        (in the staged or unzipped application, next to bin and lib) -->
-  <property name="LOG_DIR" value="${ELIAODS_LOG_DIR:-${application.home:-.}/logs}"/>
+  <property name="LOG_DIR" value="${ELIAODS_LOG_DIR:-${application.home:-${user.dir}}/logs}"/>
 
   <appender name="STDOUT" class="ConsoleAppender">
     <encoder class="PatternLayoutEncoder">
