@@ -78,19 +78,23 @@ class CacheFiller @Inject() (
 
    /** One run. An exception would end the schedule: none escapes. */
    private def run(): Unit =
+      val started = System.nanoTime()
+      def took = f"${(System.nanoTime() - started) / 1e9}%.1f s"
       try
          val today = LocalDate.now(EliaCache.BelgianTimeZone)
          val (startDate, endDate) = Prepopulate.recentPeriod(today, days)
          val sources = Prepopulate.recentSources(Region, parallelism, today, apiKey)
+         logger.info(s"Cache filling started: $startDate – $endDate")
          val problems = Prepopulate.run(
            startDate,
            endDate,
            sources,
            pause = () => if !stopped then Thread.sleep(pacing.toMillis),
            report = line => logger.info(s"Cache filling $line"))
-         if problems.isEmpty then logger.info(s"Cache filled: every day from $startDate to $endDate is cached")
+         if problems.isEmpty then logger.info(s"Cache filled in $took: every day from $startDate to $endDate is cached")
          else
             // Usually days whose data Elia has not completed yet: the next run retries them
-            logger.info(s"Cache filled, but ${problems.size} day(s) are not cached yet; the next run retries them")
+            logger.info(
+              s"Cache filled in $took, but ${problems.size} day(s) are not cached yet; the next run retries them")
             problems.foreach(p => logger.debug(s"Not cached: ${p.day} ${p.source}: ${p.reason}"))
-      catch case NonFatal(e) => logger.error("Filling the cache failed", e)
+      catch case NonFatal(e) => logger.error(s"Filling the cache failed after $took", e)

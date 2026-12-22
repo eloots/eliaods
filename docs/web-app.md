@@ -176,10 +176,10 @@ of them for its production data.
 | `eliaods.cache-filling.parallelism` | 2 | Number of days retrieved at the same time |
 | `eliaods.cache-filling.pacing-interval` | 1 second | Pause after each chunk of 31 days for which data was retrieved |
 
-The task runs on `elia-dispatcher`, and logs at `INFO` level when it starts, and per run a
-line as `-pp` prints it, followed by the number of days that are not cached yet (logger
-`services`). To fill the cache with older days too, run the command line tool's `-pp` once
-with the same cache.
+The task runs on `elia-dispatcher`, and logs at `INFO` level when it starts, and per run
+when the run starts, a line as `-pp` prints it, and how long the run took, with the number
+of days that are not cached yet (logger `services`). To fill the cache with older days
+too, run the command line tool's `-pp` once with the same cache.
 
 ## Production use
 
@@ -192,6 +192,12 @@ then run `web/target/universal/stage/bin/eliaods-web` with the environment varia
 `ENTSOE_API_KEY` for prices. Each release on GitHub also has the application as a zip
 (`eliaods-web-<version>.zip`), with start scripts for Unix and Windows; it runs on
 Java 25.
+
+The server logs to the console and to `logs/application.log` in the application's
+directory (next to `bin` and `lib`), or in the directory given by the environment variable
+`ELIAODS_LOG_DIR`. Each day gets its own file, `application.<yyyy-MM-dd>.log`; files are
+kept for 30 days, at most 100 MB in all. The logging is configured in
+`web/conf/logback.xml`.
 
 ## Screenshots
 

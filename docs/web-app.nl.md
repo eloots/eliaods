@@ -189,9 +189,9 @@ Elia-gegevens kost ongeveer 14 requests, de meeste voor de productiegegevens.
 | `eliaods.cache-filling.pacing-interval` | 1 second | Pauze na elk blok van 31 dagen waarvoor gegevens opgehaald werden |
 
 De taak draait op `elia-dispatcher`, en logt op niveau `INFO` wanneer ze start, en per run
-een regel zoals `-pp` die toont, gevolgd door het aantal dagen dat nog niet in de cache
-zit (logger `services`). Om ook oudere dagen in de cache te zetten, run je `-pp` van de
-command line tool één keer met dezelfde cache.
+wanneer de run begint, een regel zoals `-pp` die toont, en hoe lang de run duurde, met het
+aantal dagen dat nog niet in de cache zit (logger `services`). Om ook oudere dagen in de
+cache te zetten, run je `-pp` van de command line tool één keer met dezelfde cache.
 
 ## In productie
 
@@ -203,6 +203,12 @@ en voer daarna `web/target/universal/stage/bin/eliaods-web` uit met de omgevings
 `APPLICATION_SECRET` (minstens 32 bytes, bv. `openssl rand -base64 48`), en
 `ENTSOE_API_KEY` voor de prijzen. Elke release op GitHub bevat de applicatie ook als zip
 (`eliaods-web-<versie>.zip`), met startscripts voor Unix en Windows; ze draait op Java 25.
+
+De server logt naar de console en naar `logs/application.log` in de map van de applicatie
+(naast `bin` en `lib`), of in de map die de omgevingsvariabele `ELIAODS_LOG_DIR` aangeeft.
+Elke dag krijgt een eigen bestand, `application.<yyyy-MM-dd>.log`; de bestanden worden 30
+dagen bewaard, samen hoogstens 100 MB. De logging wordt ingesteld in
+`web/conf/logback.xml`.
 
 ## Schermafbeeldingen
 
