@@ -419,6 +419,19 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
     host.
 \end{itemize}
 
+\section{Gaps in the cache (23 December)}
+
+\begin{itemize}
+  \item A day in the web application showed a gap in its production data. A day was
+    cached with production data as soon as its PV and wind data were complete, without
+    checking the production data, which Elia publishes later. A day is now only cached
+    once its production data is complete too.
+  \item A hidden option of the command line tool, \texttt{-dfg}, scans the cache for
+    quarter hours without a value, retrieves those days again and replaces a cached day
+    only when that fills gaps. \texttt{--full-help} lists the hidden options. A separate
+    document, ``Extra CLI features'', describes it and when to use it.
+\end{itemize}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -435,7 +448,7 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 58 \\
+    Commits on \texttt{main} since 11 December & 59 \\
     Releases & v0.9.0-RC3 (pre-release) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\

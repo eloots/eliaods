@@ -13,6 +13,8 @@
 
 package org.eloots.eliaods
 
+import java.nio.file.Files
+
 import scala.util.{Success, Failure}
 import com.github.nscala_time.time.Imports.*
 import org.joda.time.format.DateTimeFormatter
@@ -133,6 +135,11 @@ final case class Options(
     @ValueDescription("seconds")
     @HelpMessage("With -pp: pause after each chunk of 31 days for which data was retrieved, default 1 second")
     pacingInterval: Option[Double] = None,
+    @Name("-dfg")
+    @HelpMessage(
+      "Scan the cache for days with gaps, retrieve those days again and replace a cached day when that fills gaps. -sd and -ed limit the period")
+    @Hidden
+    detectAndFillInGaps: Boolean = false,
     @Name("-v")
     @HelpMessage("Print the version and exit")
     version: Boolean = false)
@@ -141,6 +148,9 @@ object Main extends Command[Options]:
 
    // The program name in the usage line of --help
    override def name: String = "eliaods"
+
+   // --help-full (or --full-help) also lists the hidden options
+   override def hasFullHelp: Boolean = true
 
    private def fail(message: String): Nothing =
       System.err.println(message)
@@ -155,6 +165,7 @@ object Main extends Command[Options]:
       val today = LocalDate.now(EliaCache.BelgianTimeZone)
       if options.pacingInterval.isDefined && !options.prepopulate then
          fail("-pi sets the pacing of -pp: use it with -pp.")
+      if options.detectAndFillInGaps then runFillInGaps(options, today)
       if options.prepopulate then runPrepopulate(options, today)
 
       val startDate = options.startDate.fold(today)(_.toLocalDate)
@@ -225,6 +236,54 @@ object Main extends Command[Options]:
          System.err.println(s"Done, but ${problems.size} day(s) are not cached; running -pp again retries them:")
          problems.foreach(p => System.err.println(s"  ${p.day} ${p.source}: ${p.reason}"))
          sys.exit(-1)
+
+   private def runFillInGaps(options: Options, today: LocalDate): Nothing =
+      val conflicting = Vector(
+        "-pp" -> options.prepopulate,
+        "-ap" -> options.addProductionData,
+        "-nh" -> options.noHeader,
+        "-rc" -> options.refreshCache,
+        "-pr" -> options.prices,
+        "-cb" -> options.crossBorder).collect { case (option, true) => option }
+      if conflicting.nonEmpty then fail(s"-dfg cannot be combined with ${conflicting.mkString(", ")}.")
+      if options.parallelism < 1 then fail("-par: at least 1 day at a time.")
+      val startDate = options.startDate.map(_.toLocalDate)
+      val endDate = options.endDate.map(_.toLocalDate)
+      for start <- startDate; end <- endDate if end.isBefore(start) do
+         fail(s"The end date ($end) is before the start date ($start).")
+      val key = apiKey(options)
+      if key.isEmpty then
+         System.err.println(
+           s"No ENTSO-E API key (${DayAheadPrices.ApiKeyVariable} or -ak): gaps in prices are reported, not filled.")
+
+      val base = EliaCache.platformDirectory.getOrElse(fail("The cache directory cannot be determined."))
+      val scratch = Files.createTempDirectory(Files.createDirectories(base), "gap-filling-")
+      val kinds = Vector(
+        CacheGaps.PVWind(options.region, options.parallelism, today),
+        CacheGaps.Production(options.region, options.parallelism),
+        CacheGaps.CrossBorderFlows(options.parallelism, today),
+        CacheGaps.Prices(key))
+      println(s"Scanning the cache in $base for gaps.")
+      val results =
+         try
+            CacheGaps.run(
+              kinds,
+              CacheGaps.Caches(EliaCache.default, PriceCache.default),
+              scratch,
+              startDate,
+              endDate,
+              report = println)
+         finally Files.walk(scratch).sorted(java.util.Comparator.reverseOrder()).forEach(Files.delete(_))
+
+      val outcomes = results.flatMap(_.outcomes.map(_._3))
+      def count(p: CacheGaps.Outcome => Boolean) = outcomes.count(p)
+      val filled = count(_ == CacheGaps.Outcome.Filled)
+      val partly = count { case CacheGaps.Outcome.PartlyFilled(_) => true; case _ => false }
+      val failed = count { case CacheGaps.Outcome.Failed(_) => true; case _ => false }
+      println(
+        s"Done: ${results.map(_.days).sum} cache files scanned, ${outcomes.size} with gaps: $filled filled, $partly partly " +
+           s"filled, ${outcomes.size - filled - partly - failed} not filled, $failed failed.")
+      sys.exit(if failed == 0 then 0 else -1)
 
    private def runPrices(options: Options, startDate: LocalDate, endDate: LocalDate, today: LocalDate): Unit =
       if options.addProductionData then

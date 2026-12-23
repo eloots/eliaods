@@ -160,7 +160,8 @@ object EliaData:
             val fetched = fetchFromElia(startDate, region, addProductionData)
             fetched.foreach { data =>
                // Best effort: a failure to write the cache must not fail the request. Only Elia's own data is cached.
-               if EliaCache.isComplete(date, data, today) then cache.write(date, region, data, addProductionData): Unit
+               if EliaCache.isComplete(date, data, today, addProductionData) then
+                  cache.write(date, region, data, addProductionData): Unit
             }
             complementWithSamples(date, region, fetched, cache, today)
 

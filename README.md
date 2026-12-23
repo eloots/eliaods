@@ -107,8 +107,9 @@ $ ./eliaods --help
 Usage: eliaods [options]
 
 Help options:
-  --usage            Print usage and exit
-  -h, -help, --help  Print help message and exit
+  --usage                                        Print usage and exit
+  -h, -help, --help                              Print help message and exit
+  -help-full, -full-help, --help-full, --full-help  Print help message, including hidden options, and exit
 
 Other options:
   -sd, --start-date yyyyMMdd      Start date, default today (Belgian time). At the earliest 20201001, for prices (-pr) 20150105, for cross-border flows (-cb) 20150101
@@ -124,6 +125,9 @@ Other options:
   -pi, --pacing-interval seconds  With -pp: pause after each chunk of 31 days for which data was retrieved, default 1 second
   -v, --version                   Print the version and exit
 ```
+
+Options for uncommon situations are left out of the help; `--full-help` also lists them.
+They are described in [Extra CLI features](docs/cli-extras.md).
 
 ### Running the `eliaods` web application
 

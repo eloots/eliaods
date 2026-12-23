@@ -204,12 +204,20 @@ object EliaCache:
       (Duration(start, end).getStandardMinutes / 15).toInt
 
    /** The day ended at least a day ago and has a sample for every quarter hour, with PV and wind measurements unless
-     * the day is older than [[MeasurementSettleDays]], so its data will not change anymore
+     * the day is older than [[MeasurementSettleDays]], so its data will not change anymore. With production data, its
+     * production data must be complete too (see [[isProductionComplete]]): Elia publishes it later than PV and wind.
      */
-   def isComplete(date: LocalDate, data: EliaAgregateData, today: LocalDate = LocalDate.now(BelgianTimeZone)): Boolean =
+   def isComplete(
+       date: LocalDate,
+       data: EliaAgregateData,
+       today: LocalDate = LocalDate.now(BelgianTimeZone),
+       withProduction: Boolean = false): Boolean =
       date.isBefore(today.minusDays(1)) && data.size == expectedSamples(date) &&
          (date.isBefore(today.minusDays(MeasurementSettleDays)) ||
-            data.values.forall(s => !s.eliaPVDataElement.PVMeasured.isNaN && !s.eliaWindDataElement.windMeasured.isNaN))
+            data.values.forall(s =>
+               !s.eliaPVDataElement.PVMeasured.isNaN && !s.eliaWindDataElement.windMeasured.isNaN)) &&
+         (!withProduction ||
+            isProductionComplete(date, data.flatMap((ts, s) => s.eliaProductionElementsO.map(ts -> _)), today))
 
    /** The day ended at least a day ago and has production data for every quarter hour, or, when the day is older than
      * [[MeasurementSettleDays]], for at least one: Elia's production data has permanent gaps
@@ -264,7 +272,7 @@ object EliaCache:
            obj
         }))
 
-   private def encodeProduction(p: EliaProductionDataElements): ujson.Value =
+   private[eliaods] def encodeProduction(p: EliaProductionDataElements): ujson.Value =
       ujson.Obj(
         "biomass" -> num(p.eliaProductionBiomass),
         "energyStorage" -> num(p.eliaProductionEnergyStorage),
