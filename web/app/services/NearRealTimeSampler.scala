@@ -88,7 +88,7 @@ class NearRealTimeSampler @Inject() (
             case (date, Success(Sampling.Kept)) =>
                logger.debug(s"Sampled ${source.name} of $date kept: Elia's data is not complete yet")
             case (date, Failure(e)) =>
-               logger.warn(s"Sampling the ${source.name} of $date failed: ${e.getMessage}")
+               logger.warn(s"Sampling the ${source.name} of $date failed: ${Sampling.describe(e)}")
          }
       catch case NonFatal(e) => logger.error(s"Sampling the ${source.name} failed", e)
 

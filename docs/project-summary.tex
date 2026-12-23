@@ -29,7 +29,7 @@
 \title{\texttt{eliaods}: project summary\\[4pt]
   \large Belgian electricity data from Elia Open Data and ENTSO-E}
 \author{}
-\date{Since 11 December 2026 \\ \small Last updated: 22 December 2026}
+\date{Since 11 December 2026 \\ \small Last updated: 23 December 2026}
 
 \begin{document}
 
@@ -408,6 +408,17 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
     wind, production by fuel type, cross-border flows) and ENTSO-E's day-ahead prices.
 \end{itemize}
 
+\section{Cache filling at work, clearer sampling warnings (23 December)}
+
+\begin{itemize}
+  \item On the Raspberry Pi, the 13:00 run retrieved the one day that had become old
+    enough (and the cross-border flows of the day 8 days back) in 26 seconds; the log file
+    confirms it, and the Pi answers those days from its cache.
+  \item A failed near-real-time sample was logged with only the request, not why it
+    failed. The warning now names the underlying cause, such as a timeout or an unknown
+    host.
+\end{itemize}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -424,7 +435,7 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 57 \\
+    Commits on \texttt{main} since 11 December & 58 \\
     Releases & v0.9.0-RC3 (pre-release) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\

@@ -49,3 +49,17 @@ object Sampling:
       else
          val nextMidnight = belgian.toLocalDate.plusDays(1).toDateTimeAtStartOfDay(EliaCache.BelgianTimeZone)
          math.min(intervalMillis, nextMidnight.getMillis - belgian.getMillis + midnightIntervalMillis)
+
+   /** A failure's message followed by its causes, as `message (caused by Type: message; ...)`, so a warning shows why a
+     * request failed (a timeout, an unknown host, ...) and not only which request failed
+     */
+   def describe(e: Throwable): String =
+      val causes = Iterator
+         .iterate(e.getCause)(_.getCause)
+         .takeWhile(c => c != null && c != e)
+         .take(10)
+         .map(c => Option(c.getMessage).fold(c.getClass.getName)(m => s"${c.getClass.getName}: $m"))
+         .toVector
+         .distinct
+      val message = Option(e.getMessage).getOrElse(e.getClass.getName)
+      if causes.isEmpty then message else s"$message (caused by ${causes.mkString("; ")})"
