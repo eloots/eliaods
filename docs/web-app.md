@@ -354,23 +354,48 @@ How busy the server is, is not the request rate but the number of requests in pr
 average over the last 2 seconds: by Little's law, the rate times the average response
 time. A thousand requests per second that take 1 ms each keep 1 request in progress; five
 per second that take 2 seconds keep 10. The busyness is shown as a share of the capacity:
-the number of requests the server handles at once (8 by default: the threads of
-`elia-dispatcher`, which answers the API requests). A colour holds down to its threshold
-less 20 %, and the LED goes back to flashing below 4.8 requests per second, once green, so
-it does not flicker around a threshold.
+the number of requests the server handles at once (4 by default: measured on a Raspberry
+Pi 5, see below). A colour holds down to its threshold less 20 %, and the LED goes back to
+flashing below 4.8 requests per second, once green, so it does not flicker around a
+threshold.
 
-The thresholds are a first guess. To choose them, the server logs the requests every
-minute in which there were any (logger `services`), also without the LED (one line in the
-log, wrapped here):
+To check the thresholds, the server logs the requests every minute in which there were any
+(logger `services`), also without the LED (one line in the log, wrapped here):
 
 ```
 Requests to the JSON API in the last 1.0 min: 130 started, 129 finished; response time
 average 14 ms, longest 1.9 s; at most 9 in progress; over 2 seconds at most 12.5
-requests/s and busyness 2.80 (35%); average busyness 0.03 (0%) of capacity 8
+requests/s and busyness 2.80 (70%); average busyness 0.03 (1%) of capacity 4
 ```
 
-A load test, e.g. with `hey` or `wrk` from another computer, shows from which busyness the
-response times grow: that is where orange and red belong.
+The default capacity comes from a load test on the Raspberry Pi 5 that runs the server,
+with `hey` from another computer, on a day that is cached (so the test makes no requests
+to Elia), at an increasing number of requests at a time (`-c`):
+
+```
+for c in 1 2 4 6 8 12; do
+  hey -z 10s -c $c "http://<server>:9000/api/day?date=2025-12-26" | grep -E 'Requests/sec|Average|95%'
+done
+```
+
+| At a time | Requests/s | Average | 95 % |
+|---|---|---|---|
+| 1 | 352 | 2.8 ms | 3.3 ms |
+| 2 | 614 | 3.3 ms | 4.2 ms |
+| 4 | 863 | 4.6 ms | 7.0 ms |
+| 6 | 934 | 6.4 ms | 10.1 ms |
+| 8 | 965 | 8.3 ms | 13.8 ms |
+| 12 | 968 | 12.4 ms | 20.1 ms |
+
+Up to 4 at a time, the throughput keeps rising and the response times hardly grow; from 6
+on, the throughput hardly rises and the requests only wait longer. With capacity 4, the
+LED turns orange at 4 requests at a time and red at 6, where the server reaches its limit.
+The server counts less time than `hey` measures (not the network), so its busyness is
+lower than the number of requests `hey` keeps open. On another server, run the same test
+and choose the capacity so that orange and red come where the throughput stops rising.
+
+Requests that wait for Elia use hardly any processor time, but count as in progress too: a
+few days retrieved from Elia at once can turn the LED orange.
 
 The request filter only updates counters: it adds no measurable time to a request. The LED
 is updated from a thread of its own: flashes that come while one is sent become one, and
@@ -390,7 +415,7 @@ LED turns off.
 | `eliaods.led-indicator.requests.hysteresis` | 0.2 | How much lower a colour or the steady mode holds (20 %) |
 | `eliaods.led-indicator.requests.check-interval` | 100 milliseconds | How often the colour is checked, between requests too |
 | `eliaods.requests.window` | 2 seconds | The rate and busyness are averaged over it |
-| `eliaods.requests.capacity` | 8 | Requests the server handles at once |
+| `eliaods.requests.capacity` | 4 | Requests the server handles at once |
 | `eliaods.requests.statistics.enabled` | true | Log the requests every interval (`ELIAODS_REQUEST_STATISTICS`) |
 | `eliaods.requests.statistics.interval` | 1 minute | |
 

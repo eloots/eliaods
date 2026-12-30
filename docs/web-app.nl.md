@@ -371,23 +371,48 @@ Hoe druk de server is, is niet het ritme van de requests, maar het aantal reques
 loopt, gemiddeld over de laatste 2 seconden: volgens de wet van Little het ritme maal de
 gemiddelde antwoordtijd. Duizend requests per seconde van elk 1 ms houden 1 request bezig;
 vijf per seconde van 2 seconden houden er 10 bezig. De drukte wordt getoond als deel van
-de capaciteit: het aantal requests dat de server tegelijk afhandelt (standaard 8: de
-threads van `elia-dispatcher`, die de API-requests beantwoordt). Een kleur blijft tot 20 %
-onder haar drempel, en de LED gaat pas terug naar flitsen onder 4,8 requests per seconde,
-eens hij groen is, zodat hij niet flikkert rond een drempel.
+de capaciteit: het aantal requests dat de server tegelijk afhandelt (standaard 4: gemeten
+op een Raspberry Pi 5, zie hieronder). Een kleur blijft tot 20 % onder haar drempel, en de
+LED gaat pas terug naar flitsen onder 4,8 requests per seconde, eens hij groen is, zodat
+hij niet flikkert rond een drempel.
 
-De drempels zijn een eerste gok. Om ze te kiezen, logt de server de requests van elke
-minuut waarin er waren (logger `services`), ook zonder LED (één regel in het log, hier
-afgebroken):
+Om de drempels te controleren, logt de server de requests van elke minuut waarin er waren
+(logger `services`), ook zonder LED (één regel in het log, hier afgebroken):
 
 ```
 Requests to the JSON API in the last 1.0 min: 130 started, 129 finished; response time
 average 14 ms, longest 1.9 s; at most 9 in progress; over 2 seconds at most 12.5
-requests/s and busyness 2.80 (35%); average busyness 0.03 (0%) of capacity 8
+requests/s and busyness 2.80 (70%); average busyness 0.03 (1%) of capacity 4
 ```
 
-Een belastingstest, bv. met `hey` of `wrk` vanaf een andere computer, toont vanaf welke
-drukte de antwoordtijden groeien: daar horen oranje en rood.
+De standaardcapaciteit komt uit een belastingstest op de Raspberry Pi 5 waarop de server
+draait, met `hey` vanaf een andere computer, op een dag die in de cache zit (zodat de test
+geen requests naar Elia doet), met een stijgend aantal requests tegelijk (`-c`):
+
+```
+for c in 1 2 4 6 8 12; do
+  hey -z 10s -c $c "http://<server>:9000/api/day?date=2025-12-26" | grep -E 'Requests/sec|Average|95%'
+done
+```
+
+| Tegelijk | Requests/s | Gemiddeld | 95 % |
+|---|---|---|---|
+| 1 | 352 | 2,8 ms | 3,3 ms |
+| 2 | 614 | 3,3 ms | 4,2 ms |
+| 4 | 863 | 4,6 ms | 7,0 ms |
+| 6 | 934 | 6,4 ms | 10,1 ms |
+| 8 | 965 | 8,3 ms | 13,8 ms |
+| 12 | 968 | 12,4 ms | 20,1 ms |
+
+Tot 4 tegelijk blijft de doorvoer stijgen en groeien de antwoordtijden nauwelijks; vanaf 6
+stijgt de doorvoer nauwelijks nog en wachten de requests alleen langer. Met capaciteit 4
+wordt de LED oranje bij 4 requests tegelijk en rood bij 6, waar de server zijn grens
+bereikt. De server telt minder tijd dan `hey` meet (niet het netwerk), dus zijn drukte is
+lager dan het aantal requests dat `hey` openhoudt. Doe op een andere server dezelfde test
+en kies de capaciteit zo dat oranje en rood komen waar de doorvoer niet meer stijgt.
+
+Requests die op Elia wachten, gebruiken nauwelijks processortijd, maar tellen ook als
+lopend: een paar dagen die tegelijk bij Elia opgehaald worden, kunnen de LED oranje maken.
 
 De request-filter werkt alleen tellers bij: hij maakt een request niet merkbaar trager. De
 LED wordt bijgewerkt vanuit een eigen thread: flitsen die komen terwijl er een verstuurd
@@ -407,7 +432,7 @@ webapplicatie niet beïnvloeden. Bij een normale stop gaat de LED uit.
 | `eliaods.led-indicator.requests.hysteresis` | 0.2 | Hoeveel lager een kleur of de vaste kleur blijft (20 %) |
 | `eliaods.led-indicator.requests.check-interval` | 100 milliseconds | Hoe vaak de kleur gecontroleerd wordt, ook tussen requests |
 | `eliaods.requests.window` | 2 seconds | Het ritme en de drukte zijn er het gemiddelde over |
-| `eliaods.requests.capacity` | 8 | Requests die de server tegelijk afhandelt |
+| `eliaods.requests.capacity` | 4 | Requests die de server tegelijk afhandelt |
 | `eliaods.requests.statistics.enabled` | true | De requests elk interval loggen (`ELIAODS_REQUEST_STATISTICS`) |
 | `eliaods.requests.statistics.interval` | 1 minute | |
 
