@@ -9,8 +9,9 @@ JSON-API en hoe je ze in productie draait. De configuratie staat in
 
 Een overzicht van wat er gebeurt na **Show** staat in het
 [request/response-diagram](request-flow.pdf): de requests van de browser naar de server,
-hoe de server antwoordt uit de cache of via Elia en ENTSO-E, en de achtergrondtaken die de
-cache vullen. Het diagram is in het Engels.
+hoe de server antwoordt uit het geheugen (de dagen die nog veranderen), uit de cache of
+via Elia en ENTSO-E, en de achtergrondtaken die het geheugen bijwerken en de cache vullen.
+Het diagram is in het Engels.
 
 ## Uitvoeren
 
@@ -27,11 +28,14 @@ omgevingsvariabele `ENTSOE_API_KEY` om day-aheadprijzen te tonen (zie
 De pagina haalt een periode dag per dag op, zodat dagen in de cache hergebruikt worden
 (zie [Cache](../README.nl.md#cache) in de README): eerst de gegevens van PV en wind, dan
 de productiegegevens, die 12 requests naar Elia per dag kosten, en de grensoverschrijdende
-stromen, één request per dag. Productiegegevens en grensoverschrijdende stromen
-worden tegelijk opgehaald en delen samen `eliaods.parallelism` requests. Een dag die niet
-opgehaald kan worden, wordt met een waarschuwing overgeslagen en als gat getoond. Een
-request die de browser annuleert voordat er een antwoord komt (alleen gezien in headless
-Chrome), wordt opnieuw gedaan, hoogstens twee keer.
+stromen, één request per dag. Productiegegevens en grensoverschrijdende stromen worden
+tegelijk opgehaald en delen samen `eliaods.parallelism` requests. Een dag die niet
+opgehaald kan worden, wordt met een waarschuwing overgeslagen en als gat getoond. De dagen
+waarvan de gegevens nog veranderen (gisteren, vandaag en de dagen erna), worden niet voor
+elke request bij Elia opgehaald, maar met een interval: zie [Recente dagen: met een
+interval opgehaald](#recente-dagen-met-een-interval-opgehaald). Een request die de browser
+annuleert voordat er een antwoord komt (alleen gezien in headless Chrome), wordt opnieuw
+gedaan, hoogstens twee keer.
 
 Elia ververst zijn bijna-realtime datasets om de paar minuten. Gedurende een twintigtal
 seconden ontbreken vandaag en de dagen erna dan, of zijn ze onvolledig. Zo'n dag wordt om
@@ -76,10 +80,13 @@ sleutel toont de pagina geen prijzen en antwoordt `/api/prices` met 503.
 
 ENTSO-E doet 10 tot 20 seconden over een request, ongeacht de lengte ervan, dus de prijzen
 van een periode worden in één request opgehaald, naast de gegevens van Elia, en getoond
-zodra ze binnenkomen. Dagen in de cache worden niet opnieuw opgevraagd. De requests naar
-ENTSO-E draaien op een eigen threadpool, `entsoe-dispatcher` (4 threads), zodat ze de
-requests naar Elia nooit ophouden. Dagen zonder prijzen (bv. na morgen) worden in de
-statusregel genoemd.
+zodra ze binnenkomen. Dagen in de cache worden niet opnieuw opgevraagd, en morgen wordt
+nooit voor de pagina opgevraagd: de server haalt de prijzen van morgen zelf op zodra ze
+gepubliceerd zijn (zie [Recente dagen](#recente-dagen-met-een-interval-opgehaald)). De
+requests naar ENTSO-E draaien op een eigen threadpool, `entsoe-dispatcher` (4 threads),
+zodat ze de requests naar Elia nooit ophouden. Dagen tot en met morgen zonder prijzen (bv.
+morgen vóór ongeveer 14:00) worden in de statusregel genoemd; dagen na morgen niet, omdat
+hun prijzen nog niet gepubliceerd kunnen zijn.
 
 ## JSON-API
 
@@ -89,7 +96,7 @@ gebruiken:
 - `GET /api/day?date=yyyy-MM-dd`: de gegevens van PV en wind voor een dag, per kwartier.
   De gemeten wind staat er als totaal in en opgesplitst in wind op zee en op land; die
   opsplitsing is null voor dagen in de cache van een versie die ze nog niet bewaarde
-  (`&refresh=true` haalt ze op)
+  (`&refresh=true` haalt ze op, als de server dat toelaat: zie hieronder)
 - `GET /api/production?date=yyyy-MM-dd`: de productie per energiebron voor een dag, per
   kwartier
 - `GET /api/cross-border?date=yyyy-MM-dd`: de fysieke grensoverschrijdende stromen voor
@@ -100,6 +107,17 @@ gebruiken:
   komt in de cache zodra hij meer dan 7 dagen oud is; dagen na vandaag antwoorden met 404
 - `GET /api/prices?start=yyyy-MM-dd&end=yyyy-MM-dd`: de day-aheadprijzen van een periode,
   per dag
+
+Een dag die nog verandert (zie [Recente dagen](#recente-dagen-met-een-interval-opgehaald))
+komt uit het geheugen van de server, en zijn antwoord heeft `retrievedAt`: wanneer de
+server hem bij Elia opgehaald heeft (ISO 8601, bv. `2026-12-30T12:48:03+01:00`).
+
+`refresh=true` laat de server de dag (of periode) opnieuw bij Elia of ENTSO-E ophalen en
+de cache bijwerken. Iedereen die de server kan bereiken, zou daarmee requests naar Elia en
+ENTSO-E kunnen doen, dus het wordt genegeerd tenzij `eliaods.allow-refresh` true is
+(omgevingsvariabele `ELIAODS_ALLOW_REFRESH`). Herstel een dag in de cache liever met de
+command line tool (`-rc`, of `-dfg`, zie [Extra CLI-functies](cli-extras.nl.md)). Dagen
+die nog veranderen, komen altijd uit het geheugen.
 
 Vóór de eerste dag waarop een periode kan beginnen (zie [Gegevens van Elia
 ophalen](#gegevens-van-elia-ophalen)) antwoorden ze met 400. Daarna, maar vóór de eerste
@@ -168,6 +186,83 @@ gegevens van Elia.
 De taak draait op `elia-dispatcher`, kost enkele requests naar Elia per run en bron, en
 logt op niveau `INFO` wanneer ze start en wanneer ze de samples van een dag weggooit
 (logger `services`).
+
+## Recente dagen: met een interval opgehaald
+
+De gegevens van de dagen die nog veranderen, komen niet in de cache: Elia vult ze nog aan.
+Als de server ze voor elke request bij Elia ophaalde, zou elke bezoeker, en elke keer dat
+de pagina opnieuw geladen wordt, zo'n 40 requests naar Elia doen voor de weergave -3d/+4d.
+In plaats daarvan haalt de server die dagen met een interval op, houdt ze in het geheugen
+(`services.LiveData`), en antwoordt uit het geheugen tot de volgende keer. Het aantal
+requests naar Elia en ENTSO-E hangt dan niet meer af van het aantal bezoekers. De
+keerzijde: de pagina toont misschien niet de meest recente gegevens die Elia heeft, met
+hoogstens één interval achterstand. De statusregel zegt wanneer de gegevens van de recente
+dagen opgehaald zijn, bv. "Recent days as retrieved from Elia: PV and wind at 12:48,
+production at 12:03, cross-border flows at 12:03".
+
+| Gegevens | Dagen | Hoe vaak |
+|---|---|---|
+| PV en wind | vandaag | de samples van de bijna-realtime gegevens, om de 15 minuten (zie hierboven): geen eigen requests |
+| PV en wind | gisteren | om de 15 minuten, tot elke meting er is |
+| PV en wind | de voorspelde dagen | elk uur |
+| Productie | gisteren en vandaag | elk uur (12 requests per dag); gisteren tot elk kwartier er is |
+| Grensoverschrijdende stromen | vandaag | de samples van de bijna-realtime stromen (zie hierboven) |
+| Grensoverschrijdende stromen | de 7 dagen voor vandaag | om de 6 uur, tot ze in de cache zitten |
+| Day-aheadprijzen | morgen | vanaf 14:00 tot ze gepubliceerd zijn, daarna in de cache |
+
+- De runs volgen de Belgische klok, 3 minuten na elk interval sinds middernacht (00:03,
+  00:18, ... bij 15 minuten; 00:03, 06:03, ... bij 6 uur), kort nadat Elia een kwartier
+  publiceert.
+- Zonder samples (sampling uit, of net na middernacht) wordt vandaag opgehaald zoals
+  gisteren.
+- Het geheugen blijft niet bewaard na een herstart. Een dag die nog niet in het geheugen
+  zit, na een start of een nieuwe voorspelde dag na middernacht, wordt opgehaald wanneer
+  hij voor het eerst gevraagd wordt, één keer, hoeveel requests er ook tegelijk om vragen.
+  Mislukt dat, dan is de fout een minuut lang het antwoord; daarna wordt de dag opnieuw
+  opgehaald wanneer erom gevraagd wordt. Een mislukte run behoudt de gegevens die ervoor
+  opgehaald waren.
+- De day-aheadprijzen van morgen worden om 14:00 opgehaald, en wanneer de server na 14:00
+  start zonder ze te hebben. Tot ENTSO-E ze gepubliceerd heeft, worden ze opnieuw
+  geprobeerd met de exponentiële backoff van Pekko (`org.apache.pekko.pattern.retry`): na
+  5 tot 6 minuten, 10 tot 12, en dan elke 12,5 tot 15 minuten, uiterlijk tot middernacht.
+  Eenmaal gepubliceerd komen ze in de cache en toont de pagina ze. Tot dan zegt de pagina
+  dat ze nog niet gepubliceerd zijn, zonder het aan ENTSO-E te vragen.
+- De command line tool verandert niet: die haalt deze dagen elke keer bij Elia op.
+
+Samen zijn dat zo'n 600 requests per dag naar Elia, de meeste voor de productiegegevens en
+de voorspellingen, en één of enkele naar ENTSO-E, naast die van de samplingtaak en van het
+vullen van de cache.
+
+| Instelling | Standaard | |
+|---|---|---|
+| `eliaods.live-data.recent-interval` | 15 minutes | PV en wind van gisteren (en vandaag zonder samples) |
+| `eliaods.live-data.forecast-interval` | 1 hour | Voorspellingen van PV en wind: de dagen na vandaag |
+| `eliaods.live-data.production-interval` | 1 hour | Productie van gisteren en vandaag |
+| `eliaods.live-data.cross-border-interval` | 6 hours | Grensoverschrijdende stromen van de 7 dagen voor vandaag |
+| `eliaods.live-data.offset` | 3 minutes | Tijd na elk interval sinds middernacht waarop een run start |
+| `eliaods.live-data.initial-delay` | 20 seconds | Tijd tussen de start van de server en de eerste runs |
+| `eliaods.live-data.retry-failure-after` | 1 minute | Tijd waarna een mislukte dag opnieuw opgehaald wordt als erom gevraagd wordt |
+| `eliaods.live-data.prices.time-of-day` | 14:00 | Wanneer de prijzen van morgen voor het eerst opgehaald worden (Belgische tijd) |
+| `eliaods.live-data.prices.min-backoff` | 150 seconds | De eerste pauze is het dubbele hiervan; elke volgende verdubbelt |
+| `eliaods.live-data.prices.max-backoff` | 12.5 minutes | De langste pauze, vóór de willekeurige factor |
+| `eliaods.live-data.prices.random-factor` | 0.2 | Maakt elke pauze tot deze fractie (20%) langer, ook de langste: tot 15 minuten |
+| `eliaods.allow-refresh` | false | `refresh=true` in de JSON-API uitvoeren; ook `ELIAODS_ALLOW_REFRESH` |
+
+De runs gebruiken `elia-dispatcher` en `entsoe-dispatcher`. Ze loggen op niveau `INFO`
+(logger `services`):
+
+- bij de start van de server, de intervallen;
+- per run, de opgehaalde dagen en hoe lang dat duurde, of dat er niets op te halen was
+  (vandaag uit de samples, gisteren volledig, of een dag die net op request opgehaald
+  werd: een run slaat een dag over die minder dan een half interval ervoor opgehaald
+  werd);
+- één keer na de start, wanneer elk soort gegevens voor het eerst opgehaald is: hoe lang
+  dat duurde en het aantal dagen in het geheugen per soort;
+- een dag die op request opgehaald werd, omdat hij nog niet in het geheugen zat;
+- de day-aheadprijzen van morgen: wanneer ze opgehaald worden, elke poging die ze nog niet
+  gepubliceerd vindt, en wanneer ze opgehaald zijn of tegen middernacht niet gepubliceerd.
+
+Een dag die niet opgehaald kan worden, wordt gelogd op niveau `WARN`.
 
 ## De cache elke dag vullen
 

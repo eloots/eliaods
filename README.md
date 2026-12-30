@@ -313,14 +313,15 @@ The period (from/to, at most 31 days) is kept in the URL (e.g.
 Under the title are the period controls: the dates, ‹ and › to move the period by its own
 length, -1M/+1M and -1Y/+1Y to move it by a month or a year, and -3d/+4d for the days
 around today. The status line names the period and what is missing, such as days that
-could not be retrieved. The tiles sum up the period: energy per source with its peak and
-forecast and total production on the first row; battery storage, the cross-border exchange
-and the average day-ahead price on the second. Each tile keeps its place: while its source
-loads, it says "loading…", and when its source has no data for the period, "no data for
-this period". The cross-border tile gives the net exchange of Belgium, the sum of the
-flows with all neighbours (positive is a net export, negative a net import), and the
-exchange with each neighbour. Quarter hours in which a border has not been published yet
-are left out, and the tile says so.
+could not be retrieved, and when the server retrieved the data of the recent days. The
+tiles sum up the period: energy per source with its peak and forecast and total production
+on the first row; battery storage, the cross-border exchange and the average day-ahead
+price on the second. Each tile keeps its place: while its source loads, it says
+"loading…", and when its source has no data for the period, "no data for this period". The
+cross-border tile gives the net exchange of Belgium, the sum of the flows with all
+neighbours (positive is a net export, negative a net import), and the exchange with each
+neighbour. Quarter hours in which a border has not been published yet are left out, and
+the tile says so.
 
 ### Data availability
 
@@ -398,8 +399,9 @@ Day-ahead prices are shown when the server has an ENTSO-E API key (see
 [docs/web-app.md](docs/web-app.md#day-ahead-prices)). They appear in their own chart (a
 step line: each price holds for its hour or quarter of an hour), a tile with the average
 (weighted by duration), minimum and maximum, and a column in the data table. ENTSO-E is
-slow, so the prices are shown when they arrive, after the other charts. Days without
-prices (e.g. after tomorrow) are named in the status line.
+slow, so the prices are shown when they arrive, after the other charts. Days up to
+tomorrow without prices (e.g. tomorrow before about 14:00) are named in the status line;
+days after tomorrow are not, as their prices cannot have been published yet.
 
 ### Daily price statistics: focusing on a day
 
@@ -428,8 +430,11 @@ JSON API, running it in production and making these screenshots again:
 Data of days that ended at least a day ago (Belgian time) and are complete (a PV and wind
 sample for every quarter of an hour) is cached, so retrieving such a day again is
 instantaneous. Elia publishes data with a delay of up to several hours, so today's and
-yesterday's data are always retrieved from Elia. The command line tool and the web
-application share the cache, which is stored in the platform's cache directory:
+yesterday's data are not cached: the command line tool retrieves them from Elia every
+time, the web application at an interval (see its
+[documentation](docs/web-app.md#recent-days-retrieved-at-an-interval)). The command line
+tool and the web application share the cache, which is stored in the platform's cache
+directory:
 
 | Platform | Directory                                 |
 |----------|-------------------------------------------|
@@ -450,11 +455,11 @@ replaced its near-real-time flows by validated ones. The near-real-time flows th
 application samples are kept in `v2/cross-border-sampled/<yyyy-MM-dd>.json`, until ods026
 has every border of the day, or at most 7 days; its PV and wind samples in
 `v2/pv-wind-sampled/<yyyy-MM-dd>.json`, until Elia's historical datasets have every
-measurement of the day, or at most 7 days. Day-ahead prices are cached
-separately, in `prices-v1/BE/<yyyy-MM-dd>.json`, as soon as a day is complete (published
-prices do not change), so also tomorrow's. Elia may revise published data; to retrieve a
-day again and update the cache, use `-rc` on the command line or add `refresh=true` to the
-web API request. Deleting the directory clears the cache.
+measurement of the day, or at most 7 days. Day-ahead prices are cached separately, in
+`prices-v1/BE/<yyyy-MM-dd>.json`, as soon as a day is complete (published prices do not
+change), so also tomorrow's. Elia may revise published data; to retrieve a day again and
+update the cache, use `-rc` on the command line (or `refresh=true` in a web API request,
+if the server allows it). Deleting the directory clears the cache.
 
 ### Filling the cache
 

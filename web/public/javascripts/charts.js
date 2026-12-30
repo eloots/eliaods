@@ -1512,15 +1512,17 @@
   }
 
   // ---------- data loading ----------
-  function setStatus(text, isError = false, warnings = []) {
+  function setStatus(text, isError = false, warnings = [], notes = []) {
     $("status").textContent = text;
     $("status").classList.toggle("error", isError);
-    warnings.forEach((w) => {
+    const line = (className) => (t) => {
       const el = document.createElement("span");
-      el.className = "warning";
-      el.textContent = w;
+      el.className = className;
+      el.textContent = t;
       $("status").append(el);
-    });
+    };
+    warnings.forEach(line("warning"));
+    notes.forEach(line("note"));
   }
 
   const addDays = (iso, days) => {
@@ -1575,8 +1577,10 @@
     if (!prices) return [];
     if (prices.loading) return ["Loading day-ahead prices… (ENTSO-E takes 10 to 20 seconds for days that are not cached)"];
     if (prices.error) return [`Day-ahead prices: ${prices.error}`];
-    const missing = prices.days.filter((d) => d.error);
-    // Grouped by reason, e.g. all days after tomorrow together
+    // Days after tomorrow cannot have prices yet, and the availability timeline shows that: they get no note
+    const tomorrow = addDays(today(), 1);
+    const missing = prices.days.filter((d) => d.error && d.date <= tomorrow);
+    // Grouped by reason
     const byReason = new Map();
     missing.forEach((d) => byReason.set(d.error, [...(byReason.get(d.error) ?? []), d.date]));
     return [...byReason].map(([reason, days]) => `No day-ahead prices for ${dayRanges(days)}: ${reason}`);
@@ -1586,12 +1590,31 @@
   let lastStatus = null;
   const showStatus = () =>
     lastStatus &&
-    setStatus(lastStatus.text, false, [
-      ...lastStatus.warnings,
-      ...productionNotes(),
-      ...crossBorderNotes(),
-      ...priceNotes(),
-    ]);
+    setStatus(
+      lastStatus.text,
+      false,
+      [...lastStatus.warnings, ...productionNotes(), ...crossBorderNotes(), ...priceNotes()],
+      retrievedNotes()
+    );
+
+  /** The server retrieves the days that are still changing at an interval: when the data shown was retrieved */
+  function retrievedNotes() {
+    const r = payload?.retrieved;
+    if (!r) return [];
+    const at = (ms) => (isoDay(new Date(ms - new Date(ms).getTimezoneOffset() * 60_000)) === today() ? fmtTime(ms) : `${fmtDate(ms)} ${fmtTime(ms)}`);
+    const sources = [
+      ["PV and wind", r.pvWind],
+      ["production", r.production],
+      ["cross-border flows", r.crossBorder],
+    ].filter(([, ms]) => ms != null);
+    return sources.length ? [`Recent days as retrieved from Elia: ${sources.map(([name, ms]) => `${name} at ${at(ms)}`).join(", ")}`] : [];
+  }
+
+  /** The earliest retrieval time of the responses that have one (see retrievedNotes) */
+  const earliestRetrieved = (results) => {
+    const times = results.filter((r) => r.data?.retrievedAt).map((r) => Date.parse(r.data.retrievedAt));
+    return times.length ? Math.min(...times) : null;
+  };
 
   /** Notes about the production data for the status line */
   function productionNotes() {
@@ -1654,6 +1677,8 @@
       productionFailed: [],
       // Per border and net, in MW (a border without interconnection yet stays null), and the progress of retrieving them
       crossBorder: Object.assign(nulls(CROSS_BORDER_KEYS), { loading: false, done: 0, total: 0, failed: [] }),
+      // When the server retrieved the days that are still changing, per source (the earliest of the period), in ms
+      retrieved: { pvWind: null, production: null, crossBorder: null },
     };
   }
 
@@ -1755,6 +1780,7 @@
       place(next, next.pv, data.pv, data.timestamps);
       place(next, next.wind, data.wind, data.timestamps);
     });
+    next.retrieved.pvWind = earliestRetrieved(results);
     payload = next;
     renderedId = id;
     showPeriod(start, end);
@@ -1822,6 +1848,7 @@
       next.productionDays.add(day);
     });
     next.productionFailed = productionResults.filter((r) => r.error);
+    next.retrieved.production = earliestRetrieved(productionResults);
     next.productionLoading = false;
     render();
     showStatus();
@@ -1846,6 +1873,7 @@
     if (id !== loadId) return;
     results.filter((r) => r.data).forEach(({ data }) => place(next, cb, { ...data.flows, net: data.net }, data.timestamps));
     cb.failed = results.filter((r) => r.error);
+    next.retrieved.crossBorder = earliestRetrieved(results);
     cb.loading = false;
     render();
     showStatus();

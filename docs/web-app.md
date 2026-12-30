@@ -9,8 +9,8 @@ is in [`web/conf/application.conf`](../web/conf/application.conf).
 
 For an overview of what happens after **Show**, see the [request/response
 diagram](request-flow.pdf): the requests from the browser to the server, how the server
-answers from the cache or from Elia and ENTSO-E, and the background tasks that fill the
-cache.
+answers from memory (the days that are still changing), from the cache or from Elia and
+ENTSO-E, and the background tasks that keep the memory up to date and fill the cache.
 
 ## Running
 
@@ -29,8 +29,11 @@ The page retrieves a period day by day, so cached days are reused (see the READM
 takes 12 requests to Elia per day, and the cross-border flows, one request per day.
 Production and cross-border flows are retrieved at the same time, sharing
 `eliaods.parallelism` requests. A day that cannot be retrieved is skipped with a warning
-and shown as a gap. A request the browser cancels before it gets an answer (seen in
-headless Chrome only) is made again, at most twice.
+and shown as a gap. The days whose data is still changing (yesterday, today and the days
+ahead) are not retrieved from Elia for each request, but at an interval: see [Recent days:
+retrieved at an interval](#recent-days-retrieved-at-an-interval). A request the browser
+cancels before it gets an answer (seen in headless Chrome only) is made again, at most
+twice.
 
 Elia refreshes its near-real-time datasets every few minutes. For some 20 seconds, today
 and the days after it are then missing or incomplete. Such a day is requested again every
@@ -72,9 +75,12 @@ and `/api/prices` answers 503.
 
 ENTSO-E takes 10 to 20 seconds per request, whatever its length, so the prices of a period
 are retrieved in one request, alongside the Elia data, and shown when they arrive. Days
-already cached are not requested again. The ENTSO-E requests run on their own thread pool,
-`entsoe-dispatcher` (4 threads), so they never hold up the Elia requests. Days without
-prices (e.g. after tomorrow) are named in the status line.
+already cached are not requested again, and tomorrow is never requested for the page: the
+server retrieves tomorrow's prices itself once they are published (see [Recent
+days](#recent-days-retrieved-at-an-interval)). The ENTSO-E requests run on their own
+thread pool, `entsoe-dispatcher` (4 threads), so they never hold up the Elia requests.
+Days up to tomorrow without prices (e.g. tomorrow before about 14:00) are named in the
+status line; days after tomorrow are not, as their prices cannot have been published yet.
 
 ## JSON API
 
@@ -82,7 +88,8 @@ The page gets its data from four endpoints, which can also be used directly:
 
 - `GET /api/day?date=yyyy-MM-dd`: the PV and wind data of a day, per quarter of an hour.
   Measured wind is given as a total and split into offshore and onshore; the split is null
-  for days cached by a version that did not store it yet (`&refresh=true` retrieves it)
+  for days cached by a version that did not store it yet (`&refresh=true` retrieves it,
+  if the server allows it: see below)
 - `GET /api/production?date=yyyy-MM-dd`: the production per fuel type of a day, per
   quarter of an hour
 - `GET /api/cross-border?date=yyyy-MM-dd`: the physical cross-border flows of a day, per
@@ -93,6 +100,17 @@ The page gets its data from four endpoints, which can also be used directly:
   more than 7 days old; days after today answer 404
 - `GET /api/prices?start=yyyy-MM-dd&end=yyyy-MM-dd`: the day-ahead prices of a period, per
   day
+
+A day that is still changing (see [Recent days](#recent-days-retrieved-at-an-interval))
+comes from the server's memory, and its answer has `retrievedAt`: when the server
+retrieved it from Elia (ISO 8601, e.g. `2026-12-30T12:48:03+01:00`).
+
+`refresh=true` makes the server retrieve the day (or period) from Elia or ENTSO-E again
+and update the cache. Anyone who can reach the server could use it to make requests to
+Elia and ENTSO-E, so it is ignored unless `eliaods.allow-refresh` is true (environment
+variable `ELIAODS_ALLOW_REFRESH`). Repair a cached day with the command line tool instead
+(`-rc`, or `-dfg`, see [Extra CLI features](cli-extras.md)). Days that are still changing
+always come from memory.
 
 Before the first day a period can start on (see
 [Retrieving Elia data](#retrieving-elia-data)) they answer 400. After it, but before the
@@ -157,6 +175,80 @@ samples is not cached: the cache only holds Elia's historical data.
 The task runs on `elia-dispatcher`, takes a few requests to Elia per run and source, and
 logs at `INFO` level when it starts and when it discards a day's samples (logger
 `services`).
+
+## Recent days: retrieved at an interval
+
+The data of the days that are still changing is not cached: Elia keeps adding to it. If
+the server retrieved it from Elia for each request, every visitor, and every reload of the
+page, would make some 40 requests to Elia for the -3d/+4d view. Instead, the server
+retrieves those days at an interval, keeps them in memory (`services.LiveData`), and
+answers from memory until the next retrieval. The number of requests to Elia and ENTSO-E
+then no longer depends on the number of visitors. The trade-off: the page may not show the
+most recent data Elia has, by up to one interval. The status line says when the data of
+the recent days was retrieved, e.g. "Recent days as retrieved from Elia: PV and wind at
+12:48, production at 12:03, cross-border flows at 12:03".
+
+| Data | Days | How often |
+|---|---|---|
+| PV and wind | today | the samples of the near-real-time data, every 15 minutes (see above): no requests of its own |
+| PV and wind | yesterday | every 15 minutes, until it has every measurement |
+| PV and wind | the forecast days | every hour |
+| Production | yesterday and today | every hour (12 requests per day); yesterday until it has every quarter hour |
+| Cross-border flows | today | the samples of the near-real-time flows (see above) |
+| Cross-border flows | the 7 days before today | every 6 hours, until they are cached |
+| Day-ahead prices | tomorrow | from 14:00 until they are published, then cached |
+
+- Runs follow the Belgian clock, 3 minutes after each interval since midnight (00:03,
+  00:18, ... for 15 minutes; 00:03, 06:03, ... for 6 hours), shortly after Elia publishes
+  a quarter hour.
+- Without samples (sampling off, or just after midnight), today is retrieved like
+  yesterday.
+- The memory is not kept across restarts. A day that is not in memory yet, after a start
+  or a new forecast day after midnight, is retrieved when it is first asked for, once,
+  however many ask for it at the same time. If that fails, the failure is the answer for a
+  minute; then the day is retrieved again when it is asked for. A failed run keeps the
+  data retrieved before.
+- Tomorrow's day-ahead prices are retrieved at 14:00, and when the server starts after
+  14:00 without them. Until ENTSO-E has published them, they are tried again with Pekko's
+  exponential backoff (`org.apache.pekko.pattern.retry`): after 5 to 6 minutes, 10 to 12,
+  then every 12.5 to 15 minutes, until midnight at the latest. Once published, they are
+  cached and the page shows them. Until then, the page says that they are not published
+  yet, without asking ENTSO-E.
+- The command line tool is not affected: it retrieves these days from Elia every time.
+
+In all, that is about 600 requests a day to Elia, most of them for the production data and
+the forecasts, and one or a few to ENTSO-E, besides those of the sampling task and of
+filling the cache.
+
+| Setting | Default | |
+|---|---|---|
+| `eliaods.live-data.recent-interval` | 15 minutes | PV and wind of yesterday (and today without samples) |
+| `eliaods.live-data.forecast-interval` | 1 hour | PV and wind forecasts: the days after today |
+| `eliaods.live-data.production-interval` | 1 hour | Production of yesterday and today |
+| `eliaods.live-data.cross-border-interval` | 6 hours | Cross-border flows of the 7 days before today |
+| `eliaods.live-data.offset` | 3 minutes | Time after each interval since midnight at which a run starts |
+| `eliaods.live-data.initial-delay` | 20 seconds | Time between the server's start and the first runs |
+| `eliaods.live-data.retry-failure-after` | 1 minute | Time after which a day that failed is retrieved again when asked for |
+| `eliaods.live-data.prices.time-of-day` | 14:00 | When tomorrow's prices are first retrieved (Belgian time) |
+| `eliaods.live-data.prices.min-backoff` | 150 seconds | The first pause is twice this; each next one doubles |
+| `eliaods.live-data.prices.max-backoff` | 12.5 minutes | The longest pause, before the random factor |
+| `eliaods.live-data.prices.random-factor` | 0.2 | Makes each pause longer by up to this fraction (20%), also the longest: up to 15 minutes |
+| `eliaods.allow-refresh` | false | Honour `refresh=true` in the JSON API; also `ELIAODS_ALLOW_REFRESH` |
+
+The runs use `elia-dispatcher` and `entsoe-dispatcher`. They log at `INFO` level (logger
+`services`):
+
+- when the server starts, the intervals;
+- per run, the days retrieved and how long that took, or that there was nothing to
+  retrieve (today from the samples, yesterday complete, or a day just retrieved on
+  request: a run skips a day retrieved less than half an interval before);
+- once after the start, when every kind of data has been retrieved for the first time:
+  how long that took and the number of days in memory per kind;
+- a day retrieved on request, because it was not in memory yet;
+- tomorrow's day-ahead prices: when they are retrieved, each attempt that finds them not
+  published yet, and when they are retrieved or not published by midnight.
+
+A failure to retrieve a day is logged at `WARN` level.
 
 ## Filling the cache every day
 

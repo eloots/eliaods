@@ -18,19 +18,20 @@ import javax.inject.{Inject, Singleton}
 import scala.concurrent.Future
 import scala.util.{Failure, Success, Try}
 
-import org.joda.time.LocalDate
+import org.joda.time.{DateTime, LocalDate}
 import play.api.{Configuration, Logging}
 import play.api.libs.json.*
 import play.api.mvc.*
 
 import org.eloots.eliaods.*
-import services.{EliaExecutionContext, EntsoeExecutionContext}
+import services.{EliaExecutionContext, EntsoeExecutionContext, LiveData}
 
 @Singleton
 class ChartsController @Inject() (
     cc: ControllerComponents,
     eliaEc: EliaExecutionContext,
     entsoeEc: EntsoeExecutionContext,
+    live: LiveData,
     config: Configuration)
     extends AbstractController(cc)
     with Logging:
@@ -87,6 +88,15 @@ class ChartsController @Inject() (
    /** Number of days after today the web page can show (forecasts only) */
    private val forecastDays = config.get[Int]("eliaods.forecast-days").max(0)
 
+   /** Whether `refresh=true` is honoured: it makes requests to Elia or ENTSO-E whoever asks. The days that are still
+     * changing are always answered from memory (see `services.LiveData`).
+     */
+   private val refreshAllowed = config.get[Boolean]("eliaods.allow-refresh")
+
+   /** When the data of a day that is still changing was retrieved, for the page to show */
+   private def withRetrievedAt(json: JsObject, at: Option[DateTime]): JsObject =
+      at.fold(json)(at => json + ("retrievedAt" -> JsString(IsoNoMillis.print(at))))
+
    /** Merged PV and wind data for one day.
      *
      * @param date
@@ -100,26 +110,32 @@ class ChartsController @Inject() (
             Future.successful(BadRequest(Json.obj("error" -> s"Invalid date '$date', expected yyyy-MM-dd")))
          case Success(localDate) if unavailable(localDate, pvWindStart, "PV and wind").isDefined =>
             Future.successful(unavailable(localDate, pvWindStart, "PV and wind").get)
+         case Success(localDate) if live.coversPVWind(localDate) =>
+            live.pvWindDay(localDate).map(r => dayResult(date, localDate, r.data, Some(r.at)))(using eliaEc)
          case Success(localDate) =>
             Future {
                // PV data is reported for the whole of Belgium so that it can be combined with the (national) wind data
-               Try(
+               val data = Try(
                  EliaData.fetch(
                    localDate.toDateTimeAtStartOfDay,
                    "Belgium",
                    addProductionData = false,
-                   refresh)).flatten match
-                  case Success(data) if data.isEmpty =>
-                     NotFound(Json.obj("error" -> s"No data available (yet) for $date"))
-                  case Success(data) =>
-                     Ok(DayJson(localDate, data))
-                  case Failure(e: EliaData.InconsistentDataException) =>
-                     NotFound(Json.obj("error" -> e.getMessage))
-                  case Failure(e) =>
-                     logger.error(s"Retrieving Elia data for $date failed", e)
-                     BadGateway(Json.obj("error" -> s"Retrieving data from Elia failed: ${e.getMessage}"))
+                   refresh && refreshAllowed)).flatten
+               dayResult(date, localDate, data, None)
             }(using eliaEc)
    }
+
+   private def dayResult(date: String, localDate: LocalDate, data: Try[EliaAgregateData], at: Option[DateTime]) =
+      data match
+         case Success(data) if data.isEmpty =>
+            NotFound(Json.obj("error" -> s"No data available (yet) for $date"))
+         case Success(data) =>
+            Ok(withRetrievedAt(DayJson(localDate, data), at))
+         case Failure(e: EliaData.InconsistentDataException) =>
+            NotFound(Json.obj("error" -> e.getMessage))
+         case Failure(e) =>
+            logger.error(s"Retrieving Elia data for $date failed", e)
+            BadGateway(Json.obj("error" -> s"Retrieving data from Elia failed: ${e.getMessage}"))
 
    /** The production per fuel type for one day, on its own: it is available from an earlier date than PV and wind data,
      * and takes 12 requests to Elia, so the web page retrieves it after them.
@@ -135,18 +151,28 @@ class ChartsController @Inject() (
             Future.successful(BadRequest(Json.obj("error" -> s"Invalid date '$date', expected yyyy-MM-dd")))
          case Success(localDate) if unavailable(localDate, productionStart, "Production").isDefined =>
             Future.successful(unavailable(localDate, productionStart, "Production").get)
+         case Success(localDate) if live.coversProduction(localDate) =>
+            live.productionDay(localDate).map(r => productionResult(date, localDate, r.data, Some(r.at)))(using eliaEc)
          case Success(localDate) =>
             Future {
-               Try(EliaData.fetchProduction(localDate, "Belgium", refresh)).flatten match
-                  case Success(data) if data.isEmpty =>
-                     NotFound(Json.obj("error" -> s"No production data available (yet) for $date"))
-                  case Success(data) =>
-                     Ok(ProductionJson(localDate, data))
-                  case Failure(e) =>
-                     logger.error(s"Retrieving Elia production data for $date failed", e)
-                     BadGateway(Json.obj("error" -> s"Retrieving production data from Elia failed: ${e.getMessage}"))
+               val data = Try(EliaData.fetchProduction(localDate, "Belgium", refresh && refreshAllowed)).flatten
+               productionResult(date, localDate, data, None)
             }(using eliaEc)
    }
+
+   private def productionResult(
+       date: String,
+       localDate: LocalDate,
+       data: Try[EliaProductionData],
+       at: Option[DateTime]) =
+      data match
+         case Success(data) if data.isEmpty =>
+            NotFound(Json.obj("error" -> s"No production data available (yet) for $date"))
+         case Success(data) =>
+            Ok(withRetrievedAt(ProductionJson(localDate, data), at))
+         case Failure(e) =>
+            logger.error(s"Retrieving Elia production data for $date failed", e)
+            BadGateway(Json.obj("error" -> s"Retrieving production data from Elia failed: ${e.getMessage}"))
 
    /** The physical cross-border flows of one day, per border. Days after today are refused: there are no flows yet.
      *
@@ -163,21 +189,35 @@ class ChartsController @Inject() (
             Future.successful(unavailable(localDate, crossBorderStart, "Cross-border flow").get)
          case Success(localDate) if localDate.isAfter(LocalDate.now(EliaCache.BelgianTimeZone)) =>
             Future.successful(NotFound(Json.obj("error" -> s"No cross-border flows yet for $date")))
+         case Success(localDate) if live.coversCrossBorder(localDate) =>
+            live
+               .crossBorderDay(localDate)
+               .map(r => crossBorderResult(date, localDate, r.data, Some(r.at)))(using eliaEc)
          case Success(localDate) =>
             Future {
-               Try(CrossBorder.fetch(localDate, refresh)).flatten match
-                  case Success(data) =>
-                     Ok(CrossBorderJson(localDate, data))
-                  case Failure(e: CrossBorder.NoFlowsException) =>
-                     NotFound(Json.obj("error" -> e.getMessage))
-                  case Failure(e) =>
-                     logger.error(s"Retrieving Elia cross-border flows for $date failed", e)
-                     BadGateway(Json.obj("error" -> s"Retrieving cross-border flows from Elia failed: ${e.getMessage}"))
+               val data = Try(CrossBorder.fetch(localDate, refresh && refreshAllowed)).flatten
+               crossBorderResult(date, localDate, data, None)
             }(using eliaEc)
    }
 
+   private def crossBorderResult(
+       date: String,
+       localDate: LocalDate,
+       data: Try[CrossBorder.Data],
+       at: Option[DateTime]) =
+      data match
+         case Success(data) =>
+            Ok(withRetrievedAt(CrossBorderJson(localDate, data), at))
+         case Failure(e: CrossBorder.NoFlowsException) =>
+            NotFound(Json.obj("error" -> e.getMessage))
+         case Failure(e) =>
+            logger.error(s"Retrieving Elia cross-border flows for $date failed", e)
+            BadGateway(Json.obj("error" -> s"Retrieving cross-border flows from Elia failed: ${e.getMessage}"))
+
    /** Day-ahead prices for the days from `start` up to and including `end` (yyyy-MM-dd), per day: its prices or why
      * they are not available. Days after tomorrow are not requested: their prices cannot have been published yet.
+     * Tomorrow's prices are not requested either: `services.LiveData` retrieves them once they are published, and then
+     * they are cached.
      */
    def prices(start: String, end: String, refresh: Boolean): Action[AnyContent] = Action.async {
       (Try(LocalDate.parse(start)), Try(LocalDate.parse(end)), entsoeApiKey) match
@@ -190,12 +230,13 @@ class ChartsController @Inject() (
          case (Success(startDate), Success(endDate), Some(apiKey)) =>
             Future {
                // Only the days from the start of the prices up to the last day with published prices are requested
-               val lastDay = DayAheadPrices.lastPublishedDay()
+               val tomorrow = DayAheadPrices.lastPublishedDay()
+               val lastDay = if PriceCache.default.read(tomorrow).isDefined then tomorrow else tomorrow.minusDays(1)
                val fetchFrom = if startDate.isBefore(pricesStart) then pricesStart else startDate
                val fetchTo = if endDate.isAfter(lastDay) then lastDay else endDate
                val requested = EliaData.validatePeriod(startDate, endDate).flatMap { _ =>
                   if fetchFrom.isAfter(fetchTo) then Success(Vector.empty)
-                  else DayAheadPrices.fetchPeriodPerDay(fetchFrom, fetchTo, apiKey, refresh)
+                  else DayAheadPrices.fetchPeriodPerDay(fetchFrom, fetchTo, apiKey, refresh && refreshAllowed)
                }
                requested.map { days =>
                   val beforeStart = EliaData
@@ -242,7 +283,7 @@ object PricesJson:
   */
 object DayJson:
 
-   def apply(date: LocalDate, data: EliaAgregateData): JsValue =
+   def apply(date: LocalDate, data: EliaAgregateData): JsObject =
       val timestamps = data.keySet.toVector.sorted
       val samples = timestamps.map(data)
 
@@ -274,7 +315,7 @@ object DayJson:
   */
 object ProductionJson:
 
-   def apply(date: LocalDate, data: EliaProductionData): JsValue =
+   def apply(date: LocalDate, data: EliaProductionData): JsObject =
       val timestamps = data.keySet.toVector.sorted
       val samples = timestamps.map(data)
 
@@ -306,7 +347,7 @@ object ProductionJson:
   */
 object CrossBorderJson:
 
-   def apply(date: LocalDate, data: CrossBorder.Data): JsValue =
+   def apply(date: LocalDate, data: CrossBorder.Data): JsObject =
       val timestamps = data.keySet.toVector.sorted
       val samples = timestamps.map(data)
       val borders = CrossBorder.Border.values.toVector.filter(b => samples.exists(_.contains(b)))

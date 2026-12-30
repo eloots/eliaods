@@ -321,15 +321,16 @@ stromen.
 Onder de titel staat de periodekeuze: de datums, ‹ en › om de periode met haar eigen
 lengte te verschuiven, -1M/+1M en -1Y/+1Y om ze een maand of een jaar te verschuiven, en
 -3d/+4d voor de dagen rond vandaag. De statusregel noemt de periode en wat ontbreekt,
-zoals dagen die niet opgehaald konden worden. De tegels vatten de periode samen: op de
-eerste rij de energie per bron met haar piek en voorspelling, en de totale productie; op
-de tweede de batterijopslag, de grensoverschrijdende uitwisseling en de gemiddelde
-day-aheadprijs. Elke tegel houdt zijn plaats: terwijl zijn bron laadt, toont hij
-"loading…", en als zijn bron geen gegevens voor de periode heeft, "no data for this
-period". De tegel "Cross-border" geeft de netto-uitwisseling van België, de som van de
-stromen met alle buurlanden (positief is een netto-export, negatief een netto-import), en
-de uitwisseling met elk buurland. Kwartieren waarin een grens nog niet gepubliceerd is,
-tellen niet mee, en de tegel vermeldt dat.
+zoals dagen die niet opgehaald konden worden, en wanneer de server de gegevens van de
+recente dagen opgehaald heeft. De tegels vatten de periode samen: op de eerste rij de
+energie per bron met haar piek en voorspelling, en de totale productie; op de tweede de
+batterijopslag, de grensoverschrijdende uitwisseling en de gemiddelde day-aheadprijs. Elke
+tegel houdt zijn plaats: terwijl zijn bron laadt, toont hij "loading…", en als zijn bron
+geen gegevens voor de periode heeft, "no data for this period". De tegel "Cross-border"
+geeft de netto-uitwisseling van België, de som van de stromen met alle buurlanden
+(positief is een netto-export, negatief een netto-import), en de uitwisseling met elk
+buurland. Kwartieren waarin een grens nog niet gepubliceerd is, tellen niet mee, en de
+tegel vermeldt dat.
 
 ### Beschikbaarheid van de gegevens
 
@@ -414,7 +415,9 @@ Day-aheadprijzen worden getoond als de server een ENTSO-E API-sleutel heeft (zie
 grafiek (een trapgrafiek: elke prijs geldt voor haar uur of kwartier), in een tegel met
 het gemiddelde (gewogen naar duur), het minimum en het maximum, en in een kolom van de
 gegevenstabel. ENTSO-E is traag, dus de prijzen verschijnen zodra ze binnenkomen, na de
-andere grafieken. Dagen zonder prijzen (bv. na morgen) worden in de statusregel genoemd.
+andere grafieken. Dagen tot en met morgen zonder prijzen (bv. morgen vóór ongeveer 14:00)
+worden in de statusregel genoemd; dagen na morgen niet, omdat hun prijzen nog niet
+gepubliceerd kunnen zijn.
 
 ### Dagelijkse prijsstatistieken: focussen op een dag
 
@@ -443,9 +446,10 @@ schermafbeeldingen opnieuw maken: [docs/web-app.nl.md](docs/web-app.nl.md).
 Gegevens van dagen die minstens een dag geleden geëindigd zijn (Belgische tijd) en
 volledig zijn (een PV- en windmeting voor elk kwartier), komen in de cache, zodat zo'n dag
 meteen opnieuw opgehaald kan worden. Elia publiceert gegevens met een vertraging tot
-enkele uren, dus de gegevens van vandaag en gisteren worden altijd bij Elia opgehaald. De
-command line tool en de webapplicatie delen de cache, die in de cachemap van het platform
-staat:
+enkele uren, dus de gegevens van vandaag en gisteren komen niet in de cache: de command
+line tool haalt ze elke keer bij Elia op, de webapplicatie met een interval (zie haar
+[documentatie](docs/web-app.nl.md#recente-dagen-met-een-interval-opgehaald)). De command
+line tool en de webapplicatie delen de cache, die in de cachemap van het platform staat:
 
 | Platform | Map                                       |
 |----------|-------------------------------------------|
@@ -469,8 +473,8 @@ de historische datasets van Elia elke meting van de dag hebben, of hoogstens 7 d
 Day-aheadprijzen worden apart bewaard, in `prices-v1/BE/<yyyy-MM-dd>.json`, zodra een dag
 volledig is (gepubliceerde prijzen veranderen niet), dus ook die van morgen. Elia kan
 gepubliceerde gegevens herzien; om een dag opnieuw op te halen en de cache bij te werken,
-gebruik je `-rc` op de command line of voeg je `refresh=true` toe aan de request van de
-web-API. De cache leeg je door de map te verwijderen.
+gebruik je `-rc` op de command line (of `refresh=true` in een request van de web-API, als
+de server dat toelaat). De cache leeg je door de map te verwijderen.
 
 ### De cache vullen
 

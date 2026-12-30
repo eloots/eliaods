@@ -131,6 +131,9 @@ The key is needed only for prices (`-pr`, the web app's price charts). It lives 
   scheduled with the injected Pekko `ActorSystem` and cancelled through
   `ApplicationLifecycle`. `NearRealTimeSampler` samples Elia's near-real-time cross-border
   flows and PV and wind data every 15 minutes into the cache (`CrossBorder.sample`,
-  `PVWindSamples.sample`); `CacheFiller` fills the cache with the recent days once a day
-  (`Prepopulate.recentPeriod`, `Prepopulate.recentSources`, as `-pp` does); see
-  `docs/web-app.md`.
+  `PVWindSamples.sample`); `LiveData` retrieves the days that are still changing at an
+  interval into memory (`Snapshot`, `Prefetch`), and the controller answers those days from
+  it, so page views make no requests to Elia or ENTSO-E for them; `CacheFiller` fills the
+  cache with the recent days once a day (`Prepopulate.recentPeriod`,
+  `Prepopulate.recentSources`, as `-pp` does); see `docs/web-app.md`.
+- `refresh=true` in the JSON API is ignored unless `eliaods.allow-refresh` is true.

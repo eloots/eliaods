@@ -29,7 +29,7 @@
 \title{\texttt{eliaods}: project summary\\[4pt]
   \large Belgian electricity data from Elia Open Data and ENTSO-E}
 \author{}
-\date{Since 11 December 2026 \\ \small Last updated: 23 December 2026}
+\date{Since 11 December 2026 \\ \small Last updated: 30 December 2026}
 
 \begin{document}
 
@@ -432,6 +432,21 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
     document, ``Extra CLI features'', describes it and when to use it.
 \end{itemize}
 
+\section{Recent days from memory (30 December)}
+
+\begin{itemize}
+  \item The web application retrieved the days that are still changing (yesterday, today,
+    the forecast days, the last days of cross-border flows) from Elia for every page view.
+    It now retrieves them at an interval, on the Belgian clock, and answers them from
+    memory, so the number of requests no longer depends on the number of visitors. The
+    status line says when the recent days were retrieved.
+  \item Tomorrow's day-ahead prices are retrieved from 14:00, tried again with Pekko's
+    exponential backoff until they are published.
+  \item The prefetching is logged, including its first completion after a start, and
+    \texttt{refresh=true} in the JSON API only works when the server allows it.
+  \item The request/response diagram shows the memory as a separate lifeline.
+\end{itemize}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -448,7 +463,7 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 60 \\
+    Commits on \texttt{main} since 11 December & 61 \\
     Releases & v0.10.0-RC1 (pre-release) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\

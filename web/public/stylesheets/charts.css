@@ -162,6 +162,7 @@ input[type="date"], .button {
 .status.error::before { content: "⚠ "; }
 .status .warning { display: block; color: var(--text-primary); }
 .status .warning::before { content: "⚠ "; color: var(--critical); }
+.status .note { display: block; }
 
 .tiles {
   display: grid;
