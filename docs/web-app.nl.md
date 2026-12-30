@@ -414,6 +414,16 @@ en kies de capaciteit zo dat oranje en rood komen waar de doorvoer niet meer sti
 Requests die op Elia wachten, gebruiken nauwelijks processortijd, maar tellen ook als
 lopend: een paar dagen die tegelijk bij Elia opgehaald worden, kunnen de LED oranje maken.
 
+Elke overgang naar of van oranje en rood wordt gelogd op niveau `INFO` (logger
+`services`), met de drukte, de capaciteit waarvan ze een deel is, het ritme en de lopende
+requests, ook wanneer de LED-server niet antwoordt. Overgangen tussen flitsen en groen
+worden niet gelogd (één regel in het log, hier afgebroken):
+
+```
+Request LED orange (was green): busyness 2.40 (60% of eliaods.requests.capacity = 4),
+25.5 requests/s over 2 seconds, 3 in progress
+```
+
 De request-filter werkt alleen tellers bij: hij maakt een request niet merkbaar trager. De
 LED wordt bijgewerkt vanuit een eigen thread: flitsen die komen terwijl er een verstuurd
 wordt, worden er één, en met een vaste kleur krijgt de LED-server alleen een request

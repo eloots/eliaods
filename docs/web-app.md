@@ -397,6 +397,16 @@ and choose the capacity so that orange and red come where the throughput stops r
 Requests that wait for Elia use hardly any processor time, but count as in progress too: a
 few days retrieved from Elia at once can turn the LED orange.
 
+Each change to or from orange and red is logged at `INFO` level (logger `services`), with
+the busyness, the capacity it is a share of, the rate and the requests in progress, also
+when the LED server does not answer. Changes between flashing and steady green are not
+logged (one line in the log, wrapped here):
+
+```
+Request LED orange (was green): busyness 2.40 (60% of eliaods.requests.capacity = 4),
+25.5 requests/s over 2 seconds, 3 in progress
+```
+
 The request filter only updates counters: it adds no measurable time to a request. The LED
 is updated from a thread of its own: flashes that come while one is sent become one, and
 in steady mode the LED server gets a request only when the colour changes. Like the status

@@ -58,6 +58,44 @@ class RequestLedSuite extends munit.FunSuite:
       assertEquals(RequestLed.next(orange, load(0.1, 0.45), t), orange)
       assertEquals(RequestLed.next(orange, load(0.1, 0.3), t), Indication.Flashing)
 
+   test("transitions: logged when orange or red is involved, with the capacity"):
+      val l = Load(25.5, 2.4, 3)
+      assertEquals(RequestLed.transition(Level.Green, Level.Green, l, 4, 2.seconds), None)
+      assertEquals(
+        RequestLed.transition(Level.Green, Level.Orange, l, 4, 2.seconds),
+        Some(
+          "Request LED orange (was green): busyness 2.40 (60% of eliaods.requests.capacity = 4), " +
+             "25.5 requests/s over 2 seconds, 3 in progress"))
+      assert(
+        RequestLed
+           .transition(Level.Orange, Level.Red, l, 4, 2.seconds)
+           .exists(_.startsWith("Request LED red (was orange)")))
+      assert(
+        RequestLed
+           .transition(Level.Red, Level.Green, l, 4, 2.seconds)
+           .exists(_.startsWith("Request LED green again (was red)")))
+
+   test("transitions: flashing counts as green; each change is logged once"):
+      val messages = Messages()
+      val log = RequestLed.TransitionLog(4, 2.seconds, messages.log)
+      val l = Load(10, 1, 1)
+      List(
+        Indication.Flashing,
+        Indication.Steady(Level.Green),
+        Indication.Steady(Level.Orange),
+        Indication.Steady(Level.Orange),
+        Indication.Steady(Level.Red),
+        Indication.Steady(Level.Orange),
+        Indication.Flashing,
+        Indication.Steady(Level.Green)).foreach(log.record(_, l))
+      assertEquals(
+        messages.all.toList.map(_.takeWhile(_ != ':')),
+        List(
+          "INFO Request LED orange (was green)",
+          "INFO Request LED red (was orange)",
+          "INFO Request LED orange again (was red)",
+          "INFO Request LED green again (was orange)"))
+
    private def config(settings: String) =
       Configuration(com.typesafe.config.ConfigFactory.parseString(s"""
         eliaods.led-indicator {

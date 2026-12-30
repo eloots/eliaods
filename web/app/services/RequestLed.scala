@@ -51,7 +51,7 @@ class RequestLed @Inject() (lifecycle: ApplicationLifecycle, config: Configurati
                None
             case Some(Right(settings)) =>
                val client = LedServer.connect(settings.serverUrl, Some(settings.apiKey))
-               val d = RequestLed.Driver(client, settings, () => monitor.load(), log)
+               val d = RequestLed.Driver(client, settings, () => monitor.load(), log, monitor.window)
                monitor.onRequest(() => d.requested())
                log.info(RequestLed.describe(settings, monitor.window))
                Some(d)
@@ -167,8 +167,14 @@ object RequestLed:
       s"(over $window)"
 
    /** Updates the LED from a virtual thread of its own, every `checkInterval` and on each request */
-   final class Driver(client: LedServer, settings: Settings, load: () => RequestStats.Load, log: LedIndicator.Log):
+   final class Driver(
+       client: LedServer,
+       settings: Settings,
+       load: () => RequestStats.Load,
+       log: LedIndicator.Log,
+       window: FiniteDuration = 2.seconds):
       private val led = settings.ledRef
+      private val transitions = TransitionLog(settings.thresholds.capacity, window, log)
       private val pending = LinkedBlockingQueue[java.lang.Boolean](1)
       @volatile private var running = true
       // What the LED shows; None until the LED server confirmed it
@@ -187,7 +193,9 @@ object RequestLed:
          while running do
             try
                val flash = pending.poll(settings.checkInterval.toMillis, TimeUnit.MILLISECONDS) != null
-               val next = RequestLed.next(shown.getOrElse(Indication.Flashing), load(), settings.thresholds)
+               val now = load()
+               val next = RequestLed.next(shown.getOrElse(Indication.Flashing), now, settings.thresholds)
+               transitions.record(next, now)
                if !shown.contains(next) then show(next)
                if flash && shown.contains(Indication.Flashing) then
                   results.record(client.flash(led, Color.Green, settings.flash))
@@ -210,6 +218,35 @@ object RequestLed:
          thread.join(2000)
          try client.off(led): Unit
          finally client.close()
+
+   /** The level an indication shows: flashing counts as green */
+   def levelOf(indication: Indication): Level = indication match
+      case Indication.Flashing      => Level.Green
+      case Indication.Steady(level) => level
+
+   /** The log line of a change of level, when orange or red is involved: not between flashing and steady green */
+   def transition(
+       from: Level,
+       to: Level,
+       load: RequestStats.Load,
+       capacity: Int,
+       window: FiniteDuration): Option[String] =
+      Option.when(from != to && (from != Level.Green || to != Level.Green)) {
+         val name = to.toString.toLowerCase
+         val again = if to.ordinal < from.ordinal then " again" else ""
+         s"Request LED $name$again (was ${from.toString.toLowerCase}): busyness " +
+         f"${load.busyness}%.2f (${100 * load.busyness / capacity}%.0f%% of eliaods.requests.capacity = $capacity), " +
+         f"${load.rate}%.1f requests/s over $window, ${load.inProgress} in progress"
+      }
+
+   /** Logs the changes of level as the LED decides them (also when the LED server does not answer) */
+   final class TransitionLog(capacity: Int, window: FiniteDuration, log: LedIndicator.Log):
+      private var level = Level.Green
+
+      def record(indication: Indication, load: RequestStats.Load): Unit =
+         val next = levelOf(indication)
+         transition(level, next, load, capacity, window).foreach(log.info)
+         level = next
 
    /** Logs the LED server's answers when they change: a failure, and success again */
    final class ResultLog(led: String, serverUrl: String, log: LedIndicator.Log):
