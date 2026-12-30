@@ -333,11 +333,19 @@ blinks green within 5 seconds), stop it normally (red at once), and stop it with
 
 A second LED on the strip can show the requests to the JSON API (`/api/...`: not the page,
 its scripts and styles, or `/health`). One **Show** makes one request per day and source,
-in a burst: about 22 for a week, 94 for a month.
+in a burst:
+
+| Show | Requests | Rate over 2 seconds |
+|---|---|---|
+| 1 day | 4 | 2/s |
+| 3 days | 10 | 5/s |
+| 1 week | 22 | 11/s |
+| 1 month | 94 | about 47/s |
 
 - **Short green flashes**: at a low rate, each request flashes the LED green for 20 ms.
-- **Steady green**: from 2 requests per second, flashes make little sense; the LED shows a
-  steady colour instead, green while the server is not busy.
+- **Steady green**: from 6 requests per second, flashes make little sense; the LED shows a
+  steady colour instead, green while the server is not busy. A Show of up to 3 days gives
+  one flash; a week, or several visitors at once, a steady colour.
 - **Steady orange, steady red**: the requests keep the server busy: orange from 50 %, red
   from 80 % of its capacity. Also at a low rate, e.g. a few requests for days that are
   retrieved from Elia.
@@ -348,7 +356,7 @@ time. A thousand requests per second that take 1 ms each keep 1 request in progr
 per second that take 2 seconds keep 10. The busyness is shown as a share of the capacity:
 the number of requests the server handles at once (8 by default: the threads of
 `elia-dispatcher`, which answers the API requests). A colour holds down to its threshold
-less 20 %, and the LED goes back to flashing below 1.6 requests per second, once green, so
+less 20 %, and the LED goes back to flashing below 4.8 requests per second, once green, so
 it does not flicker around a threshold.
 
 The thresholds are a first guess. To choose them, the server logs the requests every
@@ -376,7 +384,7 @@ LED turns off.
 | `eliaods.led-indicator.requests.enabled` | false | Show the requests on an LED (`ELIAODS_LED_REQUESTS_ENABLED`) |
 | `eliaods.led-indicator.requests.led` | `eliaodsRequests` | The LED: its index on the strip, or its name |
 | `eliaods.led-indicator.requests.flash` | 20 milliseconds | How long a flash lasts |
-| `eliaods.led-indicator.requests.flash-max-rate` | 2 | Requests per second from which the LED is steady |
+| `eliaods.led-indicator.requests.flash-max-rate` | 6 | Requests per second from which the LED is steady |
 | `eliaods.led-indicator.requests.orange-from` | 0.5 | Busyness, as a share of the capacity, from which it is orange |
 | `eliaods.led-indicator.requests.red-from` | 0.8 | Idem, red |
 | `eliaods.led-indicator.requests.hysteresis` | 0.2 | How much lower a colour or the steady mode holds (20 %) |

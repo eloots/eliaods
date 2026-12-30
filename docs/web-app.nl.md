@@ -350,11 +350,19 @@ stopt met `kill -9` (binnen 15 seconden rood).
 
 Een tweede LED op de ledstrip kan de requests naar de JSON-API tonen (`/api/...`: niet de
 pagina, haar scripts en stijlen, of `/health`). Eén keer **Show** doet één request per dag
-en bron, in een burst: ongeveer 22 voor een week, 94 voor een maand.
+en bron, in een burst:
+
+| Show | Requests | Ritme over 2 seconden |
+|---|---|---|
+| 1 dag | 4 | 2/s |
+| 3 dagen | 10 | 5/s |
+| 1 week | 22 | 11/s |
+| 1 maand | 94 | ongeveer 47/s |
 
 - **Korte groene flitsen**: bij een laag ritme flitst de LED bij elke request 20 ms groen.
-- **Groen**: vanaf 2 requests per seconde hebben flitsen weinig zin; de LED toont dan een
-  vaste kleur, groen zolang de server niet druk bezig is.
+- **Groen**: vanaf 6 requests per seconde hebben flitsen weinig zin; de LED toont dan een
+  vaste kleur, groen zolang de server niet druk bezig is. Een Show van hoogstens 3 dagen
+  geeft één flits; een week, of meerdere bezoekers tegelijk, een vaste kleur.
 - **Oranje, rood**: de requests houden de server bezig: oranje vanaf 50 %, rood vanaf 80 %
   van zijn capaciteit. Ook bij een laag ritme, bv. een paar requests voor dagen die bij
   Elia opgehaald worden.
@@ -365,7 +373,7 @@ gemiddelde antwoordtijd. Duizend requests per seconde van elk 1 ms houden 1 requ
 vijf per seconde van 2 seconden houden er 10 bezig. De drukte wordt getoond als deel van
 de capaciteit: het aantal requests dat de server tegelijk afhandelt (standaard 8: de
 threads van `elia-dispatcher`, die de API-requests beantwoordt). Een kleur blijft tot 20 %
-onder haar drempel, en de LED gaat pas terug naar flitsen onder 1,6 requests per seconde,
+onder haar drempel, en de LED gaat pas terug naar flitsen onder 4,8 requests per seconde,
 eens hij groen is, zodat hij niet flikkert rond een drempel.
 
 De drempels zijn een eerste gok. Om ze te kiezen, logt de server de requests van elke
@@ -393,7 +401,7 @@ webapplicatie niet beïnvloeden. Bij een normale stop gaat de LED uit.
 | `eliaods.led-indicator.requests.enabled` | false | De requests op een LED tonen (`ELIAODS_LED_REQUESTS_ENABLED`) |
 | `eliaods.led-indicator.requests.led` | `eliaodsRequests` | De LED: zijn index op de ledstrip, of zijn naam |
 | `eliaods.led-indicator.requests.flash` | 20 milliseconds | Hoe lang een flits duurt |
-| `eliaods.led-indicator.requests.flash-max-rate` | 2 | Requests per seconde vanaf wanneer de LED een vaste kleur toont |
+| `eliaods.led-indicator.requests.flash-max-rate` | 6 | Requests per seconde vanaf wanneer de LED een vaste kleur toont |
 | `eliaods.led-indicator.requests.orange-from` | 0.5 | Drukte, als deel van de capaciteit, vanaf wanneer hij oranje is |
 | `eliaods.led-indicator.requests.red-from` | 0.8 | Idem, rood |
 | `eliaods.led-indicator.requests.hysteresis` | 0.2 | Hoeveel lager een kleur of de vaste kleur blijft (20 %) |
