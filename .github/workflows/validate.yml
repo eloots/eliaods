@@ -37,9 +37,9 @@ jobs:
       - name: Check license headers
         run: sbt "headerCheckAll ; web/headerCheckAll"
 
-      # The tests use saved ENTSO-E responses: no API key needed
+      # The tests use saved ENTSO-E responses (no API key needed) and a fake LED server
       - name: Run tests
-        run: sbt test
+        run: sbt "test ; web/test"
 
       - name: Compile the web application
         run: sbt web/compile

@@ -91,6 +91,9 @@ lazy val web = project
      libraryDependencies ++= Seq(
        guice,
        // Served from /assets/lib/echarts/... (same origin, so Play's default Content-Security-Policy allows it)
-       "org.webjars.npm" % "echarts" % "6.1.0"),
+       "org.webjars.npm" % "echarts" % "6.1.0",
+       "org.scalameta" %% "munit" % "1.3.4" % Test),
+     // The ledclient jars in web/lib (the LED strip indicator, services.LedIndicator) and the libraries they need
+     libraryDependencies ++= LedClient.dependencies,
      // The license header in the JavaScript and CSS too
      Compile / headerSources ++= ((baseDirectory.value / "public") ** ("*.js" || "*.css")).get)

@@ -21,7 +21,8 @@ README.
 ## Commands
 
 ```bash
-sbt test                       # munit tests (src/test/scala)
+sbt test                       # munit tests of the CLI and library (src/test/scala)
+sbt web/test                   # munit tests of the web app (web/test)
 sbt nativeImage                # CLI native binary in target/native-image/eliaods
 sbt web/run                    # web app in dev mode on localhost:9000
 sbt web/stage                  # staged web app in web/target/universal/stage
@@ -135,5 +136,10 @@ The key is needed only for prices (`-pr`, the web app's price charts). It lives 
   interval into memory (`Snapshot`, `Prefetch`), and the controller answers those days from
   it, so page views make no requests to Elia or ENTSO-E for them; `CacheFiller` fills the
   cache with the recent days once a day (`Prepopulate.recentPeriod`,
-  `Prepopulate.recentSources`, as `-pp` does); see `docs/web-app.md`.
+  `Prepopulate.recentSources`, as `-pp` does); `LedIndicator` sends heartbeats to an LED
+  strip's LED server (off by default) while `GET /health` answers; see `docs/web-app.md`.
+- The LED server's client, `ledclient`, comes from the rpi5LedStrip project as jars in
+  `web/lib`, with the libraries it needs in `project/LedClient.scala`. To update it, run
+  `sbt client/ledclientDist` there and replace both (keep the license header and run
+  `sbt scalafmtSbt`). Its API key, `ELIAODS_LED_API_KEY`, is handled like the ENTSO-E key.
 - `refresh=true` in the JSON API is ignored unless `eliaods.allow-refresh` is true.

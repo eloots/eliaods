@@ -119,6 +119,10 @@ ENTSO-E kunnen doen, dus het wordt genegeerd tenzij `eliaods.allow-refresh` true
 command line tool (`-rc`, of `-dfg`, zie [Extra CLI-functies](cli-extras.nl.md)). Dagen
 die nog veranderen, komen altijd uit het geheugen.
 
+`GET /health` antwoordt met 200 en `OK` zolang de server requests afhandelt; het doet
+verder niets en doet geen requests. De [status-LED](#status-led-op-een-ledstrip) gebruikt
+het.
+
 Vóór de eerste dag waarop een periode kan beginnen (zie [Gegevens van Elia
 ophalen](#gegevens-van-elia-ophalen)) antwoorden ze met 400. Daarna, maar vóór de eerste
 dag van hun bron, antwoorden `/api/day`, `/api/production` en `/api/cross-border` met 404,
@@ -292,6 +296,53 @@ De taak draait op `elia-dispatcher`, en logt op niveau `INFO` wanneer ze start, 
 wanneer de run begint, een regel zoals `-pp` die toont, en hoe lang de run duurde, met het
 aantal dagen dat nog niet in de cache zit (logger `services`). Om ook oudere dagen in de
 cache te zetten, run je `-pp` van de command line tool één keer met dezelfde cache.
+
+## Status-LED op een ledstrip
+
+De server kan op een LED van een WS2812B-ledstrip tonen dat hij draait. De ledstrip wordt
+aangestuurd door de LED-server van het project rpi5LedStrip (op een Raspberry Pi), die de
+webapplicatie via HTTP bereikt met zijn Scala-client, `ledclient` (de jars in `web/lib`).
+
+- **Groen knipperend**: de server draait en stuurt heartbeats, elke 5 seconden.
+- **Rood**: de server is normaal gestopt (meteen), of is gecrasht, hangt of heeft geen
+  netwerk meer (na 3 heartbeat-intervallen zonder heartbeat, 15 seconden), of is nog niet
+  gestart sinds de LED-server startte.
+
+Voor elke heartbeat vraagt de server zijn eigen `GET /health` op, op `localhost` op zijn
+HTTP-poort, en wacht hij hoogstens 2 seconden op het antwoord. Zonder antwoord gaat er
+geen heartbeat: een server waarvan het proces nog draait, maar die geen requests meer
+beantwoordt, maakt de LED dus ook rood. De eerste heartbeat na de start komt daardoor
+5 seconden later, zodra de server luistert.
+
+De indicator staat standaard uit, zodat ontwikkelruns en CI de LED-server niet nodig
+hebben.
+
+| Instelling | Omgevingsvariabele | Standaard | |
+|---|---|---|---|
+| `eliaods.led-indicator.enabled` | `ELIAODS_LED_ENABLED` | false | Heartbeats sturen |
+| `eliaods.led-indicator.server-url` | `ELIAODS_LED_SERVER_URL` | `http://rpi5-2.local:8080` | De LED-server |
+| `eliaods.led-indicator.api-key` | `ELIAODS_LED_API_KEY` | geen | API-sleutel van de LED-server |
+| `eliaods.led-indicator.led` | | `eliaodsStatus` | De LED: zijn index op de ledstrip, of zijn naam |
+| `eliaods.led-indicator.heartbeat` | | 5 seconds | Interval tussen de heartbeats |
+| `eliaods.led-indicator.health-check.enabled` | | true | Voor elke heartbeat `GET /health` opvragen |
+| `eliaods.led-indicator.health-check.url` | `ELIAODS_LED_HEALTH_URL` | `http://localhost:<poort>/health` | Als de server niet op `localhost` op zijn HTTP-poort bereikbaar is |
+| `eliaods.led-indicator.health-check.timeout` | | 2 seconds | Korter dan het heartbeat-interval |
+
+Zet de API-sleutel alleen in de omgeving, nooit in een configuratiebestand in git, en houd
+hem uit logs en command lines, net als de ENTSO-E-sleutel. Staat de indicator aan zonder
+sleutel, dan logt de server een waarschuwing en draait hij zonder indicator.
+
+De server logt op niveau `INFO` wanneer de heartbeats starten, en wanneer de LED voor het
+eerst toont dat de server draait. Hij logt een waarschuwing wanneer een heartbeat mislukt
+(de LED-server is niet bereikbaar, of weigert de sleutel), wanneer `/health` niet meer
+antwoordt, of wanneer het in de eerste minuut na de start niet geantwoord heeft
+(controleer `health-check.url`), en een regel op niveau `INFO` wanneer ze weer werken:
+alleen veranderingen, niet elke heartbeat (logger `services`). De LED-server kan de
+webapplicatie niet beïnvloeden: is hij niet bereikbaar, dan draait de server gewoon door.
+
+Om het te controleren, kijk je naar de LED en het log van de LED-server terwijl je de
+server start (de LED knippert binnen 5 seconden groen), normaal stopt (meteen rood) en
+stopt met `kill -9` (binnen 15 seconden rood).
 
 ## In productie
 

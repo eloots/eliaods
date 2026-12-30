@@ -447,6 +447,17 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
   \item The request/response diagram shows the memory as a separate lifeline.
 \end{itemize}
 
+\section{A status LED (30 December)}
+
+\begin{itemize}
+  \item The web application can show on an LED of an LED strip, driven by the LED server of
+    another project on a Raspberry Pi, that it runs: it sends heartbeats, so the LED
+    blinks green while it runs and turns red when it stops, dies or hangs. Off by default.
+  \item Before each heartbeat it asks its own new \texttt{GET /health}, so a server that
+    no longer answers turns the LED red too.
+  \item The web application got tests of its own, which CI now runs.
+\end{itemize}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -463,7 +474,7 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 62 \\
+    Commits on \texttt{main} since 11 December & 63 \\
     Releases & v0.10.0-RC2 (pre-release) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\

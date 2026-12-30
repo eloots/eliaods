@@ -112,6 +112,9 @@ variable `ELIAODS_ALLOW_REFRESH`). Repair a cached day with the command line too
 (`-rc`, or `-dfg`, see [Extra CLI features](cli-extras.md)). Days that are still changing
 always come from memory.
 
+`GET /health` answers 200 with `OK` while the server handles requests; it does no work and
+makes no requests. The [status LED](#status-led-on-an-led-strip) uses it.
+
 Before the first day a period can start on (see
 [Retrieving Elia data](#retrieving-elia-data)) they answer 400. After it, but before the
 first day of their source, `/api/day`, `/api/production` and `/api/cross-border` answer
@@ -277,6 +280,51 @@ The task runs on `elia-dispatcher`, and logs at `INFO` level when it starts, and
 when the run starts, a line as `-pp` prints it, and how long the run took, with the number
 of days that are not cached yet (logger `services`). To fill the cache with older days
 too, run the command line tool's `-pp` once with the same cache.
+
+## Status LED on an LED strip
+
+The server can show on an LED of a WS2812B LED strip that it runs. The strip is driven by
+the LED server of the rpi5LedStrip project (on a Raspberry Pi), which the web application
+reaches over HTTP with its Scala client, `ledclient` (the jars in `web/lib`).
+
+- **Blinking green**: the server runs and sends heartbeats, every 5 seconds.
+- **Solid red**: the server stopped normally (at once), or died, hangs or lost the network
+  (after 3 heartbeat intervals without one, 15 seconds), or has not started since the LED
+  server did.
+
+Before each heartbeat, the server asks its own `GET /health`, on `localhost` at its HTTP
+port, and waits at most 2 seconds for the answer. Without an answer, no heartbeat is sent:
+a server whose process still runs but no longer answers requests turns the LED red too.
+The first heartbeat after the start therefore comes 5 seconds later, once the server
+listens.
+
+The indicator is off by default, so development runs and CI do not need the LED server.
+
+| Setting | Environment variable | Default | |
+|---|---|---|---|
+| `eliaods.led-indicator.enabled` | `ELIAODS_LED_ENABLED` | false | Send heartbeats |
+| `eliaods.led-indicator.server-url` | `ELIAODS_LED_SERVER_URL` | `http://rpi5-2.local:8080` | The LED server |
+| `eliaods.led-indicator.api-key` | `ELIAODS_LED_API_KEY` | none | API key of the LED server |
+| `eliaods.led-indicator.led` | | `eliaodsStatus` | The LED: its index on the strip, or its name |
+| `eliaods.led-indicator.heartbeat` | | 5 seconds | Interval between heartbeats |
+| `eliaods.led-indicator.health-check.enabled` | | true | Ask `GET /health` before each heartbeat |
+| `eliaods.led-indicator.health-check.url` | `ELIAODS_LED_HEALTH_URL` | `http://localhost:<port>/health` | When the server is not reached on `localhost` at its HTTP port |
+| `eliaods.led-indicator.health-check.timeout` | | 2 seconds | Shorter than the heartbeat interval |
+
+Set the API key in the environment only, never in a configuration file in git, and keep it
+out of logs and command lines, like the ENTSO-E key. With the indicator on but no key, the
+server logs a warning and runs without it.
+
+The server logs at `INFO` level when the heartbeats start, and when the LED first shows
+that the server runs. It logs a warning when a heartbeat fails (the LED server cannot be
+reached, or refuses the key), when `/health` stops answering, or when it has not answered
+in the first minute after the start (check `health-check.url`), and an `INFO` line when
+they work again: only changes, not every heartbeat (logger `services`). The LED server
+cannot affect the web application: when it cannot be reached, the server runs on.
+
+To check it, watch the LED and the LED server's log while you start the server (the LED
+blinks green within 5 seconds), stop it normally (red at once), and stop it with `kill -9`
+(red within 15 seconds).
 
 ## Production use
 

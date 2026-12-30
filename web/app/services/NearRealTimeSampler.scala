@@ -97,4 +97,5 @@ class TasksModule
     extends SimpleModule(
       bind[NearRealTimeSampler].toSelf.eagerly(),
       bind[LiveData].toSelf.eagerly(),
-      bind[CacheFiller].toSelf.eagerly())
+      bind[CacheFiller].toSelf.eagerly(),
+      bind[LedIndicator].toSelf.eagerly())

@@ -19,5 +19,9 @@ GET     /api/cross-border   controllers.ChartsController.crossBorder(date: Strin
 # with eliaods.allow-refresh, refresh=true retrieves all days again.
 GET     /api/prices         controllers.ChartsController.prices(start: String, end: String, refresh: Boolean ?= false)
 
+# Answers 200 while the server handles requests: the LED indicator asks it before each heartbeat
+# (services.LedIndicator)
+GET     /health             controllers.HealthController.health()
+
 # Static resources (stylesheets, scripts and the ECharts webjar)
 GET     /assets/*file       controllers.Assets.versioned(path = "/public", file: Asset)
