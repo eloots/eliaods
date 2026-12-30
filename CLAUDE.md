@@ -137,7 +137,9 @@ The key is needed only for prices (`-pr`, the web app's price charts). It lives 
   it, so page views make no requests to Elia or ENTSO-E for them; `CacheFiller` fills the
   cache with the recent days once a day (`Prepopulate.recentPeriod`,
   `Prepopulate.recentSources`, as `-pp` does); `LedIndicator` sends heartbeats to an LED
-  strip's LED server (off by default) while `GET /health` answers; see `docs/web-app.md`.
+  strip's LED server (off by default) while `GET /health` answers; `RequestMonitor`
+  measures the JSON API requests (`filters.RequestFilter`, `RequestStats`) and logs them per
+  minute; `RequestLed` shows them on a second LED (off by default); see `docs/web-app.md`.
 - The LED server's client, `ledclient`, comes from the rpi5LedStrip project as jars in
   `web/lib`, with the libraries it needs in `project/LedClient.scala`. To update it, run
   `sbt client/ledclientDist` there and replace both (keep the license header and run

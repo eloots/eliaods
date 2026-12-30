@@ -98,4 +98,6 @@ class TasksModule
       bind[NearRealTimeSampler].toSelf.eagerly(),
       bind[LiveData].toSelf.eagerly(),
       bind[CacheFiller].toSelf.eagerly(),
-      bind[LedIndicator].toSelf.eagerly())
+      bind[LedIndicator].toSelf.eagerly(),
+      bind[RequestMonitor].toSelf.eagerly(),
+      bind[RequestLed].toSelf.eagerly())

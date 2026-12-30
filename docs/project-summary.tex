@@ -458,6 +458,19 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
   \item The web application got tests of its own, which CI now runs.
 \end{itemize}
 
+\section{A request LED and request statistics (30 December)}
+
+\begin{itemize}
+  \item On the Raspberry Pi, the status LED stayed red: the indicator was off, and an
+    indicator that is off logged nothing. It now says so in the log, and the documentation
+    says that an API key alone does not turn it on.
+  \item A second LED shows the requests to the JSON API: a short green flash per request at
+    a low rate, and a steady green, orange or red by how busy the requests keep the server
+    (the requests in progress, on average, as a share of its capacity) at a higher rate.
+  \item Every minute with requests, the server logs their number, response times and
+    peaks, to choose the LED's thresholds.
+\end{itemize}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -474,7 +487,7 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 63 \\
+    Commits on \texttt{main} since 11 December & 64 \\
     Releases & v0.10.0-RC2 (pre-release) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\

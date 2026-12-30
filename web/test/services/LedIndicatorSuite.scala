@@ -15,79 +15,14 @@ package services
 
 import java.util.concurrent.atomic.{AtomicBoolean, AtomicInteger}
 
-import scala.collection.mutable.ListBuffer
 import scala.concurrent.Await
 import scala.concurrent.duration.*
 
 import ledclient.*
 import play.api.Configuration
 import play.api.inject.DefaultApplicationLifecycle
-import ws2812.Color
 
 class LedIndicatorSuite extends munit.FunSuite:
-
-   /** A fake LED server: counts heartbeats; everything else is not needed */
-   final class FakeLedServer(heartbeatResult: () => Result[LedState] = () => Right(FakeLedServer.state))
-       extends LedServer:
-      val heartbeats = AtomicInteger(0)
-      val stopped = AtomicBoolean(false)
-      val closed = AtomicBoolean(false)
-      @volatile var heartbeatsAfterStop = 0
-
-      def heartbeat(
-          led: LedRef,
-          color: Color | Null,
-          interval: FiniteDuration | Null,
-          timeout: FiniteDuration | Null,
-          failColor: Color | Null): Result[LedState] =
-         if stopped.get then heartbeatsAfterStop += 1
-         heartbeats.incrementAndGet()
-         heartbeatResult()
-      def heartbeatStopped(led: LedRef): Result[LedState] =
-         stopped.set(true)
-         Right(FakeLedServer.state)
-      def close(): Unit = closed.set(true)
-      def state: Result[LedState] = Right(FakeLedServer.state)
-
-      private def unused = Left(LedError.InvalidRequest("not in the fake"))
-      def set(led: LedRef, color: Color | Null): Result[LedState] = unused
-      def setAll(colors: Color*): Result[LedState] = unused
-      def fill(color: Color): Result[LedState] = unused
-      def off(led: LedRef): Result[LedState] = unused
-      def clear(): Result[LedState] = unused
-      def blink(
-          led: LedRef,
-          color: Color | Null,
-          interval: FiniteDuration | Null,
-          duration: FiniteDuration | Null): Result[LedState] = unused
-      def flash(led: LedRef, color: Color | Null, duration: FiniteDuration | Null): Result[LedState] = unused
-      def fade(
-          led: LedRef,
-          color: Color | Null,
-          fadeTime: FiniteDuration | Null,
-          repeat: Int | Repeat,
-          restore: Boolean): Result[LedState] = unused
-      def stopEffect(led: LedRef): Result[LedState] = unused
-      def setBrightness(brightness: Int): Result[LedState] = unused
-      def startAnimation(animation: Animation): Result[LedState] = unused
-      def stopAnimation(): Result[LedState] = unused
-      def names: Result[Vector[NamedLed]] = Left(LedError.InvalidRequest("not in the fake"))
-      def setNames(leds: NamedLed*): Result[Vector[NamedLed]] = names
-      def updateName(
-          name: String,
-          flashDuration: FiniteDuration | Null,
-          blinkInterval: FiniteDuration | Null,
-          color: Color | Null): Result[Vector[NamedLed]] = names
-      def clearNames(): Result[Vector[NamedLed]] = names
-
-   object FakeLedServer:
-      val state: LedState = LedState(Vector.empty, Vector.empty, 0, None, Vector.empty, None)
-
-   /** The messages logged, as "INFO ..." and "WARN ..." */
-   final class Messages:
-      val all = ListBuffer.empty[String]
-      val log = LedIndicator.Log(m => all.synchronized(all += s"INFO $m"), m => all.synchronized(all += s"WARN $m"))
-      def levels: List[String] = all.synchronized(all.toList.map(_.takeWhile(_ != ' ')))
 
    private def config(settings: String) =
       Configuration(com.typesafe.config.ConfigFactory.parseString(s"""

@@ -298,7 +298,9 @@ a server whose process still runs but no longer answers requests turns the LED r
 The first heartbeat after the start therefore comes 5 seconds later, once the server
 listens.
 
-The indicator is off by default, so development runs and CI do not need the LED server.
+The indicator is off by default, so development runs and CI do not need the LED server:
+the server sends no heartbeats unless `ELIAODS_LED_ENABLED` is true (or
+`eliaods.led-indicator.enabled` in a configuration file), even with an API key set.
 
 | Setting | Environment variable | Default | |
 |---|---|---|---|
@@ -315,16 +317,76 @@ Set the API key in the environment only, never in a configuration file in git, a
 out of logs and command lines, like the ENTSO-E key. With the indicator on but no key, the
 server logs a warning and runs without it.
 
-The server logs at `INFO` level when the heartbeats start, and when the LED first shows
-that the server runs. It logs a warning when a heartbeat fails (the LED server cannot be
-reached, or refuses the key), when `/health` stops answering, or when it has not answered
-in the first minute after the start (check `health-check.url`), and an `INFO` line when
-they work again: only changes, not every heartbeat (logger `services`). The LED server
-cannot affect the web application: when it cannot be reached, the server runs on.
+The server logs at `INFO` level that the indicator is off, or when the heartbeats start,
+and when the LED first shows that the server runs. It logs a warning when a heartbeat
+fails (the LED server cannot be reached, or refuses the key), when `/health` stops
+answering, or when it has not answered in the first minute after the start (check
+`health-check.url`), and an `INFO` line when they work again: only changes, not every
+heartbeat (logger `services`). The LED server cannot affect the web application: when it
+cannot be reached, the server runs on.
 
 To check it, watch the LED and the LED server's log while you start the server (the LED
 blinks green within 5 seconds), stop it normally (red at once), and stop it with `kill -9`
 (red within 15 seconds).
+
+## Request LED and request statistics
+
+A second LED on the strip can show the requests to the JSON API (`/api/...`: not the page,
+its scripts and styles, or `/health`). One **Show** makes one request per day and source,
+in a burst: about 22 for a week, 94 for a month.
+
+- **Short green flashes**: at a low rate, each request flashes the LED green for 20 ms.
+- **Steady green**: from 2 requests per second, flashes make little sense; the LED shows a
+  steady colour instead, green while the server is not busy.
+- **Steady orange, steady red**: the requests keep the server busy: orange from 50 %, red
+  from 80 % of its capacity. Also at a low rate, e.g. a few requests for days that are
+  retrieved from Elia.
+
+How busy the server is, is not the request rate but the number of requests in progress, on
+average over the last 2 seconds: by Little's law, the rate times the average response
+time. A thousand requests per second that take 1 ms each keep 1 request in progress; five
+per second that take 2 seconds keep 10. The busyness is shown as a share of the capacity:
+the number of requests the server handles at once (8 by default: the threads of
+`elia-dispatcher`, which answers the API requests). A colour holds down to its threshold
+less 20 %, and the LED goes back to flashing below 1.6 requests per second, once green, so
+it does not flicker around a threshold.
+
+The thresholds are a first guess. To choose them, the server logs the requests every
+minute in which there were any (logger `services`), also without the LED (one line in the
+log, wrapped here):
+
+```
+Requests to the JSON API in the last 1.0 min: 130 started, 129 finished; response time
+average 14 ms, longest 1.9 s; at most 9 in progress; over 2 seconds at most 12.5
+requests/s and busyness 2.80 (35%); average busyness 0.03 (0%) of capacity 8
+```
+
+A load test, e.g. with `hey` or `wrk` from another computer, shows from which busyness the
+response times grow: that is where orange and red belong.
+
+The request filter only updates counters: it adds no measurable time to a request. The LED
+is updated from a thread of its own: flashes that come while one is sent become one, and
+in steady mode the LED server gets a request only when the colour changes. Like the status
+LED, it is off by default, uses the LED server and API key of the status LED
+(`server-url`, `api-key`), and cannot affect the web application. On a normal stop, the
+LED turns off.
+
+| Setting | Default | |
+|---|---|---|
+| `eliaods.led-indicator.requests.enabled` | false | Show the requests on an LED (`ELIAODS_LED_REQUESTS_ENABLED`) |
+| `eliaods.led-indicator.requests.led` | `eliaodsRequests` | The LED: its index on the strip, or its name |
+| `eliaods.led-indicator.requests.flash` | 20 milliseconds | How long a flash lasts |
+| `eliaods.led-indicator.requests.flash-max-rate` | 2 | Requests per second from which the LED is steady |
+| `eliaods.led-indicator.requests.orange-from` | 0.5 | Busyness, as a share of the capacity, from which it is orange |
+| `eliaods.led-indicator.requests.red-from` | 0.8 | Idem, red |
+| `eliaods.led-indicator.requests.hysteresis` | 0.2 | How much lower a colour or the steady mode holds (20 %) |
+| `eliaods.led-indicator.requests.check-interval` | 100 milliseconds | How often the colour is checked, between requests too |
+| `eliaods.requests.window` | 2 seconds | The rate and busyness are averaged over it |
+| `eliaods.requests.capacity` | 8 | Requests the server handles at once |
+| `eliaods.requests.statistics.enabled` | true | Log the requests every interval (`ELIAODS_REQUEST_STATISTICS`) |
+| `eliaods.requests.statistics.interval` | 1 minute | |
+
+The LED server needs the LED's name (`eliaodsRequests`), or set `led` to its index.
 
 ## Production use
 

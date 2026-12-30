@@ -42,7 +42,9 @@ class LedIndicator @Inject() (lifecycle: ApplicationLifecycle, config: Configura
    private[services] val running: Option[LedIndicator.Running] =
       try
          LedIndicator.settings(config, LedIndicator.httpPort(config)) match
-            case None               => None
+            case None =>
+               logger.info("LED indicator off: no heartbeats (eliaods.led-indicator.enabled, ELIAODS_LED_ENABLED)")
+               None
             case Some(Left(reason)) =>
                logger.warn(s"LED indicator not started: $reason")
                None

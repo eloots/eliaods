@@ -315,7 +315,8 @@ beantwoordt, maakt de LED dus ook rood. De eerste heartbeat na de start komt daa
 5 seconden later, zodra de server luistert.
 
 De indicator staat standaard uit, zodat ontwikkelruns en CI de LED-server niet nodig
-hebben.
+hebben: de server stuurt geen heartbeats tenzij `ELIAODS_LED_ENABLED` true is (of
+`eliaods.led-indicator.enabled` in een configuratiebestand), ook niet met een API-sleutel.
 
 | Instelling | Omgevingsvariabele | Standaard | |
 |---|---|---|---|
@@ -332,17 +333,78 @@ Zet de API-sleutel alleen in de omgeving, nooit in een configuratiebestand in gi
 hem uit logs en command lines, net als de ENTSO-E-sleutel. Staat de indicator aan zonder
 sleutel, dan logt de server een waarschuwing en draait hij zonder indicator.
 
-De server logt op niveau `INFO` wanneer de heartbeats starten, en wanneer de LED voor het
-eerst toont dat de server draait. Hij logt een waarschuwing wanneer een heartbeat mislukt
-(de LED-server is niet bereikbaar, of weigert de sleutel), wanneer `/health` niet meer
-antwoordt, of wanneer het in de eerste minuut na de start niet geantwoord heeft
-(controleer `health-check.url`), en een regel op niveau `INFO` wanneer ze weer werken:
-alleen veranderingen, niet elke heartbeat (logger `services`). De LED-server kan de
-webapplicatie niet beïnvloeden: is hij niet bereikbaar, dan draait de server gewoon door.
+De server logt op niveau `INFO` dat de indicator uit staat, of wanneer de heartbeats
+starten, en wanneer de LED voor het eerst toont dat de server draait. Hij logt een
+waarschuwing wanneer een heartbeat mislukt (de LED-server is niet bereikbaar, of weigert
+de sleutel), wanneer `/health` niet meer antwoordt, of wanneer het in de eerste minuut na
+de start niet geantwoord heeft (controleer `health-check.url`), en een regel op niveau
+`INFO` wanneer ze weer werken: alleen veranderingen, niet elke heartbeat (logger
+`services`). De LED-server kan de webapplicatie niet beïnvloeden: is hij niet bereikbaar,
+dan draait de server gewoon door.
 
 Om het te controleren, kijk je naar de LED en het log van de LED-server terwijl je de
 server start (de LED knippert binnen 5 seconden groen), normaal stopt (meteen rood) en
 stopt met `kill -9` (binnen 15 seconden rood).
+
+## Request-LED en request-statistieken
+
+Een tweede LED op de ledstrip kan de requests naar de JSON-API tonen (`/api/...`: niet de
+pagina, haar scripts en stijlen, of `/health`). Eén keer **Show** doet één request per dag
+en bron, in een burst: ongeveer 22 voor een week, 94 voor een maand.
+
+- **Korte groene flitsen**: bij een laag ritme flitst de LED bij elke request 20 ms groen.
+- **Groen**: vanaf 2 requests per seconde hebben flitsen weinig zin; de LED toont dan een
+  vaste kleur, groen zolang de server niet druk bezig is.
+- **Oranje, rood**: de requests houden de server bezig: oranje vanaf 50 %, rood vanaf 80 %
+  van zijn capaciteit. Ook bij een laag ritme, bv. een paar requests voor dagen die bij
+  Elia opgehaald worden.
+
+Hoe druk de server is, is niet het ritme van de requests, maar het aantal requests dat
+loopt, gemiddeld over de laatste 2 seconden: volgens de wet van Little het ritme maal de
+gemiddelde antwoordtijd. Duizend requests per seconde van elk 1 ms houden 1 request bezig;
+vijf per seconde van 2 seconden houden er 10 bezig. De drukte wordt getoond als deel van
+de capaciteit: het aantal requests dat de server tegelijk afhandelt (standaard 8: de
+threads van `elia-dispatcher`, die de API-requests beantwoordt). Een kleur blijft tot 20 %
+onder haar drempel, en de LED gaat pas terug naar flitsen onder 1,6 requests per seconde,
+eens hij groen is, zodat hij niet flikkert rond een drempel.
+
+De drempels zijn een eerste gok. Om ze te kiezen, logt de server de requests van elke
+minuut waarin er waren (logger `services`), ook zonder LED (één regel in het log, hier
+afgebroken):
+
+```
+Requests to the JSON API in the last 1.0 min: 130 started, 129 finished; response time
+average 14 ms, longest 1.9 s; at most 9 in progress; over 2 seconds at most 12.5
+requests/s and busyness 2.80 (35%); average busyness 0.03 (0%) of capacity 8
+```
+
+Een belastingstest, bv. met `hey` of `wrk` vanaf een andere computer, toont vanaf welke
+drukte de antwoordtijden groeien: daar horen oranje en rood.
+
+De request-filter werkt alleen tellers bij: hij maakt een request niet merkbaar trager. De
+LED wordt bijgewerkt vanuit een eigen thread: flitsen die komen terwijl er een verstuurd
+wordt, worden er één, en met een vaste kleur krijgt de LED-server alleen een request
+wanneer de kleur verandert. Net als de status-LED staat hij standaard uit, gebruikt hij de
+LED-server en API-sleutel van de status-LED (`server-url`, `api-key`), en kan hij de
+webapplicatie niet beïnvloeden. Bij een normale stop gaat de LED uit.
+
+| Instelling | Standaard | |
+|---|---|---|
+| `eliaods.led-indicator.requests.enabled` | false | De requests op een LED tonen (`ELIAODS_LED_REQUESTS_ENABLED`) |
+| `eliaods.led-indicator.requests.led` | `eliaodsRequests` | De LED: zijn index op de ledstrip, of zijn naam |
+| `eliaods.led-indicator.requests.flash` | 20 milliseconds | Hoe lang een flits duurt |
+| `eliaods.led-indicator.requests.flash-max-rate` | 2 | Requests per seconde vanaf wanneer de LED een vaste kleur toont |
+| `eliaods.led-indicator.requests.orange-from` | 0.5 | Drukte, als deel van de capaciteit, vanaf wanneer hij oranje is |
+| `eliaods.led-indicator.requests.red-from` | 0.8 | Idem, rood |
+| `eliaods.led-indicator.requests.hysteresis` | 0.2 | Hoeveel lager een kleur of de vaste kleur blijft (20 %) |
+| `eliaods.led-indicator.requests.check-interval` | 100 milliseconds | Hoe vaak de kleur gecontroleerd wordt, ook tussen requests |
+| `eliaods.requests.window` | 2 seconds | Het ritme en de drukte zijn er het gemiddelde over |
+| `eliaods.requests.capacity` | 8 | Requests die de server tegelijk afhandelt |
+| `eliaods.requests.statistics.enabled` | true | De requests elk interval loggen (`ELIAODS_REQUEST_STATISTICS`) |
+| `eliaods.requests.statistics.interval` | 1 minute | |
+
+De LED-server heeft de naam van de LED nodig (`eliaodsRequests`), of zet `led` op zijn
+index.
 
 ## In productie
 
