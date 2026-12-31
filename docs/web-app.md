@@ -10,7 +10,8 @@ is in [`web/conf/application.conf`](../web/conf/application.conf).
 For an overview of what happens after **Show**, see the [request/response
 diagram](request-flow.pdf): the requests from the browser to the server, how the server
 answers from memory (the days that are still changing), from the cache or from Elia and
-ENTSO-E, and the background tasks that keep the memory up to date and fill the cache.
+ENTSO-E, the background tasks that keep the memory up to date and fill the cache, and
+the optional status and request LEDs on an LED strip.
 
 ## Running
 

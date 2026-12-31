@@ -10,8 +10,8 @@ JSON-API en hoe je ze in productie draait. De configuratie staat in
 Een overzicht van wat er gebeurt na **Show** staat in het
 [request/response-diagram](request-flow.pdf): de requests van de browser naar de server,
 hoe de server antwoordt uit het geheugen (de dagen die nog veranderen), uit de cache of
-via Elia en ENTSO-E, en de achtergrondtaken die het geheugen bijwerken en de cache vullen.
-Het diagram is in het Engels.
+via Elia en ENTSO-E, de achtergrondtaken die het geheugen bijwerken en de cache vullen, en
+de optionele status- en request-LED op een ledstrip. Het diagram is in het Engels.
 
 ## Uitvoeren
 
