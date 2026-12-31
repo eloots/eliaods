@@ -219,34 +219,31 @@ object RequestLed:
          try client.off(led): Unit
          finally client.close()
 
-   /** The level an indication shows: flashing counts as green */
-   def levelOf(indication: Indication): Level = indication match
-      case Indication.Flashing      => Level.Green
-      case Indication.Steady(level) => level
+   /** An indication's name in the log: "Low load" while flashing, else its colour */
+   def label(indication: Indication): String = indication match
+      case Indication.Flashing      => "Low load"
+      case Indication.Steady(level) => level.toString
 
-   /** The log line of a change of level, when orange or red is involved: not between flashing and steady green */
+   /** The log line of a change of what the LED shows, e.g. "Request LED Green -> Orange: ..." */
    def transition(
-       from: Level,
-       to: Level,
+       from: Indication,
+       to: Indication,
        load: RequestStats.Load,
        capacity: Int,
        window: FiniteDuration): Option[String] =
-      Option.when(from != to && (from != Level.Green || to != Level.Green)) {
-         val name = to.toString.toLowerCase
-         val again = if to.ordinal < from.ordinal then " again" else ""
-         s"Request LED $name$again (was ${from.toString.toLowerCase}): busyness " +
+      Option.when(from != to) {
+         s"Request LED ${label(from)} -> ${label(to)}: busyness " +
          f"${load.busyness}%.2f (${100 * load.busyness / capacity}%.0f%% of eliaods.requests.capacity = $capacity), " +
          f"${load.rate}%.1f requests/s over $window, ${load.inProgress} in progress"
       }
 
-   /** Logs the changes of level as the LED decides them (also when the LED server does not answer) */
+   /** Logs the changes of what the LED shows as the LED decides them (also when the LED server does not answer) */
    final class TransitionLog(capacity: Int, window: FiniteDuration, log: LedIndicator.Log):
-      private var level = Level.Green
+      private var current: Indication = Indication.Flashing
 
       def record(indication: Indication, load: RequestStats.Load): Unit =
-         val next = levelOf(indication)
-         transition(level, next, load, capacity, window).foreach(log.info)
-         level = next
+         transition(current, indication, load, capacity, window).foreach(log.info)
+         current = indication
 
    /** Logs the LED server's answers when they change: a failure, and success again */
    final class ResultLog(led: String, serverUrl: String, log: LedIndicator.Log):
