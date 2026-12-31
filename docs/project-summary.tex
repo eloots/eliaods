@@ -509,6 +509,16 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
     the request LED's steady colours and the per-minute request statistics.
 \end{itemize}
 
+\section{Cloud-init for the eliaods Pi (31 December)}
+
+\begin{itemize}
+  \item The Raspberry Pi that runs the web application can be reinstalled from cloud-init
+    files in the repository: Java, sbt and ngrok, a script that clones and builds eliaods,
+    the web application as a systemd service, and the LED server of the rpi5LedStrip
+    project with its service. A change log records what was done on the Pi by hand; keys
+    and tokens stay out.
+\end{itemize}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -525,7 +535,7 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 72 \\
+    Commits on \texttt{main} since 11 December & 73 \\
     Releases & v0.10.0-RC7 (pre-release) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\

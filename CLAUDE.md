@@ -145,3 +145,13 @@ The key is needed only for prices (`-pr`, the web app's price charts). It lives 
   `sbt client/ledclientDist` there and replace both (keep the license header and run
   `sbt scalafmtSbt`). Its API key, `ELIAODS_LED_API_KEY`, is handled like the ENTSO-E key.
 - `refresh=true` in the JSON API is ignored unless `eliaods.allow-refresh` is true.
+
+## The Raspberry Pi (rpi5-1)
+
+The web application runs on rpi5-1 (host name `eliaods`; SSH as `akkapi@rpi5-1`, which
+from the Bash tool needs the sandbox off) as the systemd service `eliaods-web`, next to the
+LED server of rpi5LedStrip. `pi/` holds its cloud-init files (`user-data`, `meta-data`,
+`network-config`) and `pi/PI-CHANGES.md`: every change on the Pi goes into `user-data`
+and gets an entry there, so the Pi can be reinstalled from `pi/` alone. Keys, ngrok's
+authtoken and the password hash are never in these files. sudo on the Pi asks for a
+password: leave such commands to the owner.

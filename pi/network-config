@@ -1,0 +1,20 @@
+# Netplan v2 network configuration (applied via NetworkManager on Raspberry Pi OS).
+network:
+  version: 2
+  renderer: NetworkManager
+  ethernets:
+    eth0:
+      dhcp4: true
+      # First boot downloads packages, sbt and the eliaods build: make cloud-init
+      # wait for this interface. (If you switch to Wi-Fi, set this to true and
+      # optional: false on wlan0 instead.)
+      optional: false
+  # Uncomment for Wi-Fi:
+  # wifis:
+  #   wlan0:
+  #     dhcp4: true
+  #     optional: true
+  #     regulatory-domain: BE
+  #     access-points:
+  #       "YOUR_SSID":
+  #         password: "YOUR_WIFI_PASSWORD"

@@ -1,0 +1,262 @@
+#cloud-config
+# Raspberry Pi OS (Trixie) first-boot configuration for rpi5-1 (host name eliaods), the Pi
+# that runs the eliaods web application and the LED server of the rpi5LedStrip project for
+# its WS2812B LED strip. Copy this file, meta-data and network-config to the root of the
+# boot partition (bootfs, mounted as /boot/firmware on the Pi) after flashing.
+#
+# Before flashing, set akkapi's password hash below (passwd); never commit it.
+# Not automated, never in git (see PI-CHANGES.md): the keys in ~/.config/entsoe/env, the
+# LED server's API keys and LED names, and ngrok's authtoken. The LED server's code comes
+# from the Mac: rpi5LedStrip's scripts/deploy-ledserver.sh akkapi@rpi5-1.
+
+manage_resolv_conf: false
+
+hostname: eliaods
+manage_etc_hosts: true
+
+timezone: Europe/Brussels
+locale: en_GB.UTF-8
+keyboard:
+  model: pc105
+  layout: "us"
+
+apt:
+  # Keep Raspberry Pi OS's own apt sources (incl. archive.raspberrypi.com);
+  # without this cloud-init may regenerate them from its Debian template.
+  preserve_sources_list: true
+  # The Pi has no RTC battery: on first boot the clock may be wrong until NTP
+  # syncs, which makes apt reject repository metadata as "not yet valid".
+  conf: |
+    Acquire {
+      Check-Date "false";
+    };
+
+users:
+  - name: akkapi
+    gecos: Akka Pi
+    shell: /bin/bash
+    # gpio: access to /dev/pio0 (RP1 PIO, used by piolib) and /dev/gpiochip*, for an LED strip
+    groups: [users, adm, dialout, cdrom, audio, video, plugdev, games, input, render, netdev, lpadmin, gpio, spi, i2c, sudo]
+    ssh_authorized_keys:
+      - ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILdte/HicZB3uZAuPwS7aCqUqB7COwWyUoemMHX6OOLi ericloots@Eric-M2-Mac-personal.local
+    # sudo asks for akkapi's password: set its hash here before flashing (mkpasswd -m sha-512),
+    # never commit it. SSH logins use the key only.
+    lock_passwd: false
+    # passwd: "<password hash>"
+
+ssh_pwauth: false
+
+package_update: true
+package_upgrade: true
+package_reboot_if_required: true
+
+packages:
+  # reachable as eliaods.local
+  - avahi-daemon
+  # Java 25 from Debian: builds and runs the web application (sbt comes from its own
+  # repository, added in runcmd)
+  - openjdk-25-jdk
+  # C toolchain and git; cmake and pkg-config build the LED server's libws2812.so
+  - build-essential
+  - cmake
+  - pkg-config
+  - git
+  - curl
+  # for testing: start the web application by hand, or keep ngrok running
+  - tmux
+  - htop
+  # openssl generates the web application's secret key in runcmd
+  - openssl
+
+write_files:
+  # The eliaods web application as a systemd service: starts at boot, restarts after a
+  # crash. It runs the staged build in ~/eliaods (sbt web/stage), which runcmd clones and
+  # builds; skipped until that build exists.
+  - path: /etc/systemd/system/eliaods-web.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=eliaods web application
+      After=network-online.target
+      Wants=network-online.target
+      ConditionPathExists=/home/akkapi/eliaods/web/target/universal/stage/bin/eliaods-web
+
+      [Service]
+      Type=simple
+      User=akkapi
+      Group=akkapi
+      WorkingDirectory=/home/akkapi/eliaods
+      Environment=ELIAODS_LOG_DIR=/home/akkapi/logs
+      # The keys (ENTSOE_API_KEY, ELIAODS_LED_*) come from the file the login shell also
+      # sources; it has "export" lines, which systemd's EnvironmentFile does not read.
+      # pidfile.path=/dev/null: no RUNNING_PID file, which would block a restart after a crash.
+      ExecStart=/bin/bash -c 'set -a; [ -f /home/akkapi/.config/entsoe/env ] && . /home/akkapi/.config/entsoe/env; exec /home/akkapi/eliaods/web/target/universal/stage/bin/eliaods-web -Dconfig.file=/home/akkapi/eliaods/web/target/universal/stage/conf/production.conf -Dpidfile.path=/dev/null'
+      # SIGTERM: Play stops cleanly (the status LED turns red at once); the JVM exits 143
+      SuccessExitStatus=143
+      TimeoutStopSec=30
+      Restart=on-failure
+      RestartSec=10
+      NoNewPrivileges=true
+
+      [Install]
+      WantedBy=multi-user.target
+
+  # Builds the web application from a clone of eliaods. Run from runcmd as akkapi, after
+  # sbt is installed; log: /var/log/eliaods-build.log. Again, by hand, to update:
+  #   /usr/local/sbin/build-eliaods.sh && sudo systemctl restart eliaods-web
+  - path: /usr/local/sbin/build-eliaods.sh
+    permissions: "0755"
+    content: |
+      #!/usr/bin/env bash
+      set -euo pipefail
+      cd "$HOME"
+      if [ ! -d eliaods/.git ]; then
+        git clone https://github.com/eloots/eliaods.git
+      fi
+      cd eliaods
+      git pull --ff-only
+      mkdir -p "$HOME/logs"
+      # production.conf is not in git: it holds the secret key, generated here once
+      conf=web/conf/production.conf
+      if [ ! -f "$conf" ]; then
+        touch "$conf" && chmod 600 "$conf"
+        cat > "$conf" <<CONF
+      include "application"
+
+      play.http.secret.key="$(openssl rand -base64 48 | tr -d '\n')"
+
+      play {
+        filters {
+          hosts {
+            allowed = ["localhost", ".local", "127.0.0.1", "192.168.68.211", "midge-advanced-ladybird.ngrok-free.app"]
+          }
+        }
+      }
+      CONF
+      fi
+      sbt web/stage
+      sbt shutdown || true
+
+  # LED server (rpi5LedStrip's scala/server) as a systemd service, as on rpi5-2 but with
+  # Debian's Java. Releases are deployed to /opt/ledserver/releases/<id> by rpi5LedStrip's
+  # scripts/deploy-ledserver.sh; the service runs /opt/ledserver/current and is skipped
+  # until a first release exists.
+  - path: /etc/systemd/system/ledserver.service
+    permissions: "0644"
+    content: |
+      [Unit]
+      Description=WS2812B LED strip server (rpi5LedStrip)
+      After=network-online.target
+      Wants=network-online.target
+      ConditionPathExists=/opt/ledserver/current/lib
+
+      [Service]
+      Type=simple
+      User=akkapi
+      Group=akkapi
+      # /dev/pio0 (RP1 PIO) is root:gpio 0660
+      SupplementaryGroups=gpio
+      # /var/lib/ledserver, owned by akkapi: for the LED names file
+      StateDirectory=ledserver
+      # Defaults; /etc/ledserver.env overrides them
+      Environment=JAVA_OPTS=
+      EnvironmentFile=-/etc/ledserver.env
+      ExecStart=/usr/bin/java \
+        --enable-native-access=ALL-UNNAMED --sun-misc-unsafe-memory-access=allow \
+        -Xmx256m $JAVA_OPTS \
+        -Dws2812.lib=/opt/ledserver/current/native/libws2812.so \
+        -cp "/opt/ledserver/current/lib/*" ledserver.Main
+      # SIGTERM: Pekko's coordinated shutdown turns the LEDs off; JVM exits 143
+      SuccessExitStatus=143
+      TimeoutStopSec=15
+      Restart=on-failure
+      RestartSec=5
+      NoNewPrivileges=true
+      ProtectSystem=full
+      PrivateTmp=true
+
+      [Install]
+      WantedBy=multi-user.target
+
+  # Settings for ledserver.service (defaults in its application.conf)
+  - path: /etc/ledserver.env
+    permissions: "0644"
+    content: |
+      # Environment for ledserver.service; uncomment to override the defaults.
+      # After a change: sudo systemctl restart ledserver
+      #WS2812_GPIO=18
+      #WS2812_COUNT=10
+      #WS2812_BRIGHTNESS=32
+      #LEDSERVER_PORT=8080
+      # 127.0.0.1: only the web application on this Pi can reach the LED server
+      #LEDSERVER_INTERFACE=0.0.0.0
+      # Save LED names (PUT /names) so they survive restarts
+      LEDSERVER_NAMES_FILE=/var/lib/ledserver/names.json
+      # API keys that may use the server (add with rpi5LedStrip's scripts/ledserver-apikey.sh);
+      # no keys yet: every request gets 401
+      LEDSERVER_API_KEYS_FILE=/etc/ledserver/api-keys
+      # "Server running" indicator (defaults: on, last LED, green at 50 %, 2 s)
+      #LEDSERVER_INDICATOR=true
+      #LEDSERVER_INDICATOR_LED=Server status
+      # LED 0 ("eliaodsStatus") expects heartbeats from the web application on this Pi:
+      # red when none comes within the timeout
+      LEDSERVER_HEARTBEAT_LEDS=0
+      #LEDSERVER_HEARTBEAT_TIMEOUT_MS=15000
+      #LEDSERVER_HEARTBEAT_FAIL_COLOR=red
+      #JAVA_OPTS=-Xmx128m
+
+  # The LED server's deploy (over SSH, without a terminal) restarts the service and shows
+  # its log; sudo asks akkapi for a password otherwise
+  - path: /etc/sudoers.d/ledserver
+    permissions: "0440"
+    content: |
+      akkapi ALL=(root) NOPASSWD: /usr/bin/systemctl restart ledserver.service, /usr/bin/journalctl -u ledserver.service *
+
+runcmd:
+  # The Pi has no RTC: the first apt run (packages module) may happen before
+  # NTP has set the clock, and Debian's trixie-updates/-security signatures
+  # are then rejected as "not live yet". Wait for NTP (max 3 min), then update
+  # and upgrade again with the correct time.
+  - |
+    for i in $(seq 90); do
+      [ "$(timedatectl show -p NTPSynchronized --value)" = yes ] && break
+      sleep 2
+    done
+    apt-get update && DEBIAN_FRONTEND=noninteractive apt-get -y full-upgrade
+  # SSH is disabled by default on Raspberry Pi OS
+  - [systemctl, enable, --now, ssh]
+  # Wi-Fi is soft-blocked by default; unblock it (harmless when on Ethernet)
+  - [rfkill, unblock, wifi]
+  - [sh, -c, "for f in /var/lib/systemd/rfkill/*:wlan; do echo 0 > \"$f\"; done"]
+  # sbt from its own apt repository (as in sbt's install guide)
+  - |
+    echo "deb https://repo.scala-sbt.org/scalasbt/debian all main" > /etc/apt/sources.list.d/sbt.list
+    echo "deb https://repo.scala-sbt.org/scalasbt/debian /" > /etc/apt/sources.list.d/sbt_old.list
+    curl -fsSL "https://keyserver.ubuntu.com/pks/lookup?op=get&search=0x2EE0EA64E40A89B84B2DF73499E82A75642AC823" \
+      | gpg --dearmor > /etc/apt/trusted.gpg.d/scalasbt-release.gpg
+    chmod 0644 /etc/apt/trusted.gpg.d/scalasbt-release.gpg
+  # ngrok from its own apt repository (as in ngrok's install guide); its authtoken is added
+  # by hand (ngrok config add-authtoken), never in git
+  - |
+    curl -fsSL https://ngrok-agent.s3.amazonaws.com/ngrok.asc > /etc/apt/trusted.gpg.d/ngrok.asc
+    echo "deb https://ngrok-agent.s3.amazonaws.com bookworm main" > /etc/apt/sources.list.d/ngrok.list
+  - [sh, -c, "apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y sbt ngrok"]
+  # LED server: piolib (raspberrypi/utils) for libws2812.so, the release folder owned by
+  # akkapi, and the folder for its API keys (created by scripts/ledserver-apikey.sh, never
+  # in git)
+  - [sudo, -u, akkapi, git, clone, --depth, "1", "https://github.com/raspberrypi/utils.git", /home/akkapi/raspberrypi-utils]
+  - [sh, -c, "mkdir -p /opt/ledserver/releases && chown -R akkapi:akkapi /opt/ledserver"]
+  - [install, -d, -m, "0750", -o, root, -g, akkapi, /etc/ledserver]
+  # Clone and build the web application as akkapi (login shell, so $HOME is right)
+  - [sh, -c, "sudo -iu akkapi /usr/local/sbin/build-eliaods.sh > /var/log/eliaods-build.log 2>&1"]
+  - [systemctl, daemon-reload]
+  - [systemctl, enable, ledserver.service]
+  - [systemctl, enable, --now, eliaods-web.service]
+
+# Reboot at the end of first boot if the upgrade in runcmd asked for it
+power_state:
+  mode: reboot
+  message: "Rebooting after first-boot upgrade"
+  condition: test -f /var/run/reboot-required
+
+final_message: "rpi5-1 (eliaods) ready after $UPTIME seconds"

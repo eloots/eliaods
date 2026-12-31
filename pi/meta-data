@@ -1,0 +1,4 @@
+# NoCloud datasource metadata for rpi5-1. Change instance-id to make cloud-init run
+# the first-boot configuration again on an existing install.
+instance-id: rpi5-eliaods-001
+local-hostname: eliaods
