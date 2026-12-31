@@ -66,6 +66,7 @@
   ];
   const ALL_PRODUCTION_FIELDS = PRODUCTION_GROUPS.flatMap((g) => g.fields);
   const FOSSIL_FIELDS = ["fossilGas", "fossilOil"];
+  const OTHER_THAN_PV_WIND_FIELDS = ALL_PRODUCTION_FIELDS.filter((f) => !["solar", "windOffshore", "windOnshore"].includes(f));
   // The series of /api/day (for PV and for wind) and of /api/production
   const PV_WIND_KEYS = ["measured", "forecast", "capacity", "loadFactor"];
   const WIND_KEYS = [...PV_WIND_KEYS, "measuredOffshore", "measuredOnshore"];
@@ -1323,8 +1324,9 @@
           el.querySelector(".value").textContent = tile;
           return el;
         }
-        const { label = slot.label, value, unit = "GWh", format = nf1, detail, extra } = tile;
+        const { label = slot.label, value, unit = "GWh", format = nf1, detail, extra, after, info } = tile;
         el.querySelector(".label").textContent = label;
+        if (info) el.querySelector(".label").append(...infoButton(slot.key, label, info));
         el.querySelector(".value").textContent = format.format(value);
         const unitEl = document.createElement("span");
         unitEl.className = "unit";
@@ -1332,9 +1334,42 @@
         el.querySelector(".value").append(unitEl);
         el.querySelector(".detail").textContent = detail;
         if (extra) el.querySelector(".detail").before(extra);
+        if (after) el.querySelector(".detail").after(after);
         return el;
       })
     );
+  }
+
+  /** An info triangle on a tile's label line (at its right edge, see charts.css), and the window it opens: a popover, so a click outside it or Esc closes it.
+   * `info` holds the paragraphs of the explanation.
+   */
+  function infoButton(key, label, info) {
+    const pop = document.createElement("div");
+    pop.id = `tile-info-${key}`;
+    pop.className = "tile-info";
+    pop.popover = "auto";
+    const title = document.createElement("div");
+    title.className = "tile-info-title";
+    title.textContent = label;
+    const close = document.createElement("button");
+    close.type = "button";
+    close.className = "tile-info-close";
+    close.setAttribute("aria-label", "Close");
+    close.textContent = "×";
+    close.popoverTargetElement = pop;
+    close.popoverTargetAction = "hide";
+    title.append(close);
+    pop.append(title, ...info.map((text) => Object.assign(document.createElement("p"), { textContent: text })));
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "tile-info-button";
+    button.setAttribute("aria-label", `About ${label}`);
+    button.title = `About ${label}`;
+    button.popoverTargetElement = pop;
+    button.innerHTML = `<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true">
+      <path d="M8 1.5 15 14.5H1Z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/>
+      <circle cx="8" cy="6.3" r="0.9" fill="currentColor"/><path d="M8 8.4v3.6" stroke="currentColor" stroke-width="1.5"/></svg>`;
+    return [button, pop];
   }
 
   function renderTiles(ts) {
@@ -1384,9 +1419,54 @@
         ? `PV + wind ${nf1.format((energyGWh(pvWind.map((v, i) => (both(i) ? v : null))) / energyGWh(total.map((v, i) => (both(i) ? v : null)))) * 100)} % · `
         : "";
       const shares = `${pvWindShare}nuclear ${nf1.format((energyGWh(production.nuclear) / totalGWh) * 100)} %`;
+      // Elia publishes the production mix hours after the fact, the PV and wind measurements in near real time: in a
+      // period that ends today the total covers fewer hours than the PV + wind tile
+      const until = last < ts.length - 1 ? [`until ${fmtWhen(ts[last])}`] : [];
+      const lastPvWind = pvWind.findLastIndex((v) => v != null);
+      const lastBoth = ts.findLastIndex((_, i) => both(i));
+      // An estimate up to the last PV + wind measurement: after the production data, the measured PV + wind plus the
+      // other fuels at their last published value
+      const othersAtLast = last >= 0 ? sumFields(production, OTHER_THAN_PV_WIND_FIELDS, last) : null;
+      const estimate =
+        until.length && lastPvWind > last && othersAtLast != null
+          ? totalGWh + energyGWh(pvWind.map((v, i) => (i > last && v != null ? v + othersAtLast : null)))
+          : null;
+      const estimateLine = document.createElement("div");
+      estimateLine.className = "estimate";
+      estimateLine.textContent = `≈ ${nf1.format(estimate)} GWh estimated until ${fmtWhen(ts[lastPvWind])}`;
       tiles.production = {
         value: totalGWh,
-        detail: gaps ? `${shares} · ${gaps} quarter hour${gaps > 1 ? "s" : ""} without data` : shares,
+        // After the detail line, which belongs to the value
+        ...(estimate != null && { after: estimateLine }),
+        detail: [...until, shares, ...(gaps ? [`${gaps} quarter hour${gaps > 1 ? "s" : ""} without data`] : [])].join(" · "),
+        ...(until.length && {
+          info: [
+            "The total production is the sum of Elia's production by fuel type: nuclear, gas, wind, PV and the others. " +
+              `Elia publishes it a few hours after the fact: in this period it is known until ${fmtWhen(ts[last])}.`,
+            ...(lastPvWind > last
+              ? [
+                  "PV and wind are measured in near real time, here until " +
+                    `${fmtWhen(ts[lastPvWind])}. The PV + wind tile covers those later hours too, so it can show more ` +
+                    "energy than the total production so far.",
+                ]
+              : []),
+            ...(lastBoth >= 0
+              ? [
+                  `The shares of PV + wind and nuclear are those of the production until ${fmtWhen(ts[lastBoth])}, ` +
+                    "when both are known.",
+                ]
+              : []),
+            ...(estimate != null
+              ? [
+                  `The estimate until ${fmtWhen(ts[lastPvWind])} adds the hours after ${fmtWhen(ts[last])}: the ` +
+                    "measured PV + wind, plus the other fuels (nuclear, gas, biomass and the rest) at their last " +
+                    `published value, ${fmtMW(othersAtLast)} together. That holds well for nuclear, less so for gas, ` +
+                    "which follows demand and prices.",
+                ]
+              : []),
+            "The total grows as Elia publishes more of the production data.",
+          ],
+        }),
       };
 
       // Elia only publishes what batteries feed into the grid (discharging), not what they take (charging).
@@ -2043,7 +2123,8 @@
     window.addEventListener("resize", () => Object.values(charts).forEach((c) => c.resize()));
     document.querySelectorAll(".zoom-reset").forEach((button) => button.addEventListener("click", resetZoom));
     document.addEventListener("keydown", (e) => {
-      if (e.key === "Escape" && zoomed) resetZoom();
+      // Esc closes an open info window first (the browser does that); only the next Esc restores the period
+      if (e.key === "Escape" && zoomed && !document.querySelector(".tile-info:popover-open")) resetZoom();
     });
     window.matchMedia("(prefers-color-scheme: dark)").addEventListener("change", render);
 

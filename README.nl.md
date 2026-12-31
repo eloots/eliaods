@@ -330,7 +330,13 @@ geen gegevens voor de periode heeft, "no data for this period". De tegel "Cross-
 geeft de netto-uitwisseling van België, de som van de stromen met alle buurlanden
 (positief is een netto-export, negatief een netto-import), en de uitwisseling met elk
 buurland. Kwartieren waarin een grens nog niet gepubliceerd is, tellen niet mee, en de
-tegel vermeldt dat.
+tegel vermeldt dat. Elia publiceert PV en wind vrijwel in real time, de productie per
+brandstoftype enkele uren achteraf: voor een periode die vandaag eindigt, vermeldt de
+tegel "Total production" tot wanneer de productie bekend is, en kan hij dus minder tonen
+dan de tegel "PV + wind energy". Daaronder geeft hij een schatting tot de laatste meting
+van PV en wind: de gemeten PV + wind, plus de andere brandstoffen aan hun laatst
+gepubliceerde waarde. Het info-driehoekje rechts van het label opent een korte uitleg; Esc
+of een klik erbuiten sluit die.
 
 ### Beschikbaarheid van de gegevens
 

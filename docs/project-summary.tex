@@ -491,6 +491,16 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
     orange and red and back, with the busyness and the capacity.
 \end{itemize}
 
+\section{Today's total production explained (31 December)}
+
+\begin{itemize}
+  \item For a period that ends today, the total production tile could show less than the
+    PV + wind tile: Elia publishes PV and wind in near real time, the production per fuel
+    type hours later (issue \#2). The tile now says until when production is known, adds an
+    estimate up to the last PV and wind measurement, and has an info triangle that opens an
+    explanation.
+\end{itemize}
+
 \section{Way of working}
 
 \begin{itemize}
@@ -507,7 +517,7 @@ retried by the next run, so a run is cheap. Tried on a staged server, the first 
 \begin{center}
   \begin{tabular}{lr}
     \toprule
-    Commits on \texttt{main} since 11 December & 70 \\
+    Commits on \texttt{main} since 11 December & 71 \\
     Releases & v0.10.0-RC7 (pre-release) \\
     Data sources & 2 (Elia Open Data, ENTSO-E) \\
     Native binaries & 4 platforms \\

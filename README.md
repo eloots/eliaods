@@ -321,7 +321,12 @@ price on the second. Each tile keeps its place: while its source loads, it says
 cross-border tile gives the net exchange of Belgium, the sum of the flows with all
 neighbours (positive is a net export, negative a net import), and the exchange with each
 neighbour. Quarter hours in which a border has not been published yet are left out, and
-the tile says so.
+the tile says so. Elia publishes PV and wind in near real time, the production per fuel
+type a few hours after the fact: for a period that ends today, the total production tile
+says until when production is known, and so can show less than the PV + wind tile. Below
+that, it gives an estimate up to the last PV and wind measurement: the measured PV + wind,
+plus the other fuels at their last published value. The info triangle at the right of its
+label opens a short explanation; Esc or a click outside closes it.
 
 ### Data availability
 
